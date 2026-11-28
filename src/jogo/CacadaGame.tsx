@@ -10,7 +10,8 @@ import { desenharFotoNaCabeca, prepararFotos } from './fotoSprite'
 import { fotoDoInimigo } from './fotosInimigo'
 import { quemFala } from './falas'
 import { criarVozes } from './vozes'
-import { DIST_SOM_VIVO, escolherSonsVivos, midiaDoMonstro, somVivoDevido, type MidiaMonstro } from './somMonstro'
+import { DIST_SOM_VIVO, escolherSonsVivos, midiaDoMonstro, somDeMonstroLiberado, somVivoDevido, type MidiaMonstro } from './somMonstro'
+import { RankingCard, SalvarNoRanking } from '../ranking/RankingUI'
 import type { FotoMidia, Midia } from '../midia/tipos'
 import type { ConfigsMonstros } from '../midia/monstros'
 import {
@@ -57,6 +58,7 @@ const CHAVE_DIFICULDADE = 'vanifps:dificuldade'
 const CHAVE_VOLUME = 'vanifps:volumeMusica'
 const CHAVE_VOLUME_VOZES = 'vanifps:volumeVozes'
 const CHAVE_RECORDE = 'vanifps:recorde'
+const CHAVE_FALAS = 'vanifps:falasMonstros'
 
 const ITEM_EMOJI: Record<Drop, string> = { cura: '🍗', pulso: '🔋', dispersor: '📦', metralhadora: '🧰' }
 const COR_PAREDE: Record<number, [number, number, number]> = {
@@ -136,6 +138,10 @@ function lerVolume(chave: string, padrao: number): number {
     if (localStorage.getItem(chave) !== null && Number.isFinite(v)) return Math.max(0, Math.min(1, v))
   } catch { /* storage bloqueado: usa o padrão */ }
   return padrao
+}
+
+function lerFalas(): boolean {
+  try { return localStorage.getItem(CHAVE_FALAS) !== 'desligadas' } catch { return true }
 }
 
 function lerDificuldade(): NivelDificuldade {
@@ -415,6 +421,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
   const [hud, setHud] = useState<Hud>({ score: 0, vida: 100, vidaMax: 100, onda: 1, andar: 1, restam: 0, arsenal: criarArsenal() })
   const [recorde, setRecorde] = useState<Recorde | null>(lerRecorde)
   const [novoRecorde, setNovoRecorde] = useState(false)
+  const [partida, setPartida] = useState({ id: 0, pontos: 0, andar: 1, onda: 1 })
   // O knob anda por estilo direto: setState a cada pointermove re-renderiza o jogo e engasga o polegar.
   const knobRef = useRef<HTMLDivElement>(null)
   const [origemManche, setOrigemManche] = useState<{ x: number; y: number } | null>(null)
@@ -480,6 +487,16 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
     setVolumeVozes(v)
     try { localStorage.setItem(CHAVE_VOLUME_VOZES, String(v)) } catch { /* sem storage */ }
   }
+  const [falas, setFalas] = useState(lerFalas)
+  const falasRef = useRef(falas)
+  useEffect(() => { falasRef.current = falas }, [falas])
+  const mudarFalas = (ligadas: boolean) => {
+    setFalas(ligadas)
+    falasRef.current = ligadas
+    if (!ligadas) vozes.parar()
+    try { localStorage.setItem(CHAVE_FALAS, ligadas ? 'ligadas' : 'desligadas') } catch { /* sem storage */ }
+  }
+  const somMonstroLiberado = () => somDeMonstroLiberado({ falas: falasRef.current, mudo: sfx.mudo(), volume: volumeVozesRef.current })
   // Música acompanha a etapa: toca no jogo, segura na pausa, para fora dele.
   useEffect(() => {
     if (etapa === 'jogando') {
@@ -507,6 +524,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
     registradoRef.current = true
     const fase = faseDaOnda(e.onda)
     const vigente = gravarRecorde({ score: e.score, onda: fase.ondaNoAndar, andar: fase.andarGlobal + 1, nivel })
+    setPartida(p => ({ id: p.id + 1, pontos: e.score, andar: fase.andarGlobal + 1, onda: fase.ondaNoAndar }))
     setRecorde(vigente)
     setNovoRecorde(e.score > 0 && vigente.score === e.score)
   }
@@ -582,7 +600,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
             e.acertos.delete(alvo.id)
             e.ultimoSomVivo.delete(alvo.id)
             const somMorte = monstrosRef.current.get(alvo.tipo)?.somMorte
-            if (somMorte && !sfx.mudo() && sonsRef.current.mortes < MAX_SONS_MORTE) {
+            if (somMorte && somMonstroLiberado() && sonsRef.current.mortes < MAX_SONS_MORTE) {
               const ang = difAngulo(Math.atan2(alvo.y - e.jogador.y, alvo.x - e.jogador.x), e.jogador.ang)
               const dist = Math.hypot(alvo.x - e.jogador.x, alvo.y - e.jogador.y)
               if (vozes.tocarSom(somMorte.id, dist, ang, volumeVozesRef.current, ALCANCE_SOM_MORTE, () => { sonsRef.current.mortes -= 1 })) {
@@ -625,7 +643,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
       }
 
       // Som do monstro configurado: repete no intervalo dele enquanto está perto.
-      if (!sfx.mudo() && volumeVozesRef.current > 0) {
+      if (somMonstroLiberado()) {
         const candidatos: { id: number; dist: number; som: string; ang: number }[] = []
         for (const i of e.inimigos) {
           const m = monstrosRef.current.get(i.tipo)
@@ -648,7 +666,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
 
       // Fala: o bicho mais perto que ainda não falou nesta onda, um por vez.
       // Quem tem som próprio de vivo fica fora: senão fala duas vezes.
-      if (vozes.temClipes() && !vozes.ocupada() && !sfx.mudo()) {
+      if (vozes.temClipes() && !vozes.ocupada() && somMonstroLiberado()) {
         const falantes = e.inimigos.filter(i => !monstrosRef.current.get(i.tipo)?.somVivo)
         const quem = quemFala(falantes, e.jogador, e.falados, agora, e.ultimaFalaEm)
         if (quem !== null) {
@@ -1019,7 +1037,9 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
             </div>
           </div>
           <VolumeMusica valor={volume} onChange={mudarVolume} />
-          {midia.audios.length > 0 && <VolumeVozes valor={volumeVozes} onChange={mudarVolumeVozes} />}
+          {midia.audios.length > 0 && <FalasMonstros ligadas={falas} onChange={mudarFalas} />}
+          {midia.audios.length > 0 && falas && <VolumeVozes valor={volumeVozes} onChange={mudarVolumeVozes} />}
+          <RankingCard />
           {podeTelaCheia && (
             <button type="button" onClick={() => { telaCheia(); iniciar() }} style={{ ...botao('#ef4444'), width: '100%' }}>
               {toque ? 'Jogar deitado (tela cheia)' : 'Jogar em tela cheia'}
@@ -1126,7 +1146,8 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
                     <button type="button" onClick={() => mudarEtapa('jogando')} style={botao(MG.accent)}>Continuar</button>
                     <div style={{ width: 'min(260px, 80%)', display: 'grid', gap: 10 }}>
                       <VolumeMusica valor={volume} onChange={mudarVolume} />
-                      {midia.audios.length > 0 && <VolumeVozes valor={volumeVozes} onChange={mudarVolumeVozes} />}
+                      {midia.audios.length > 0 && <FalasMonstros ligadas={falas} onChange={mudarFalas} />}
+                      {midia.audios.length > 0 && falas && <VolumeVozes valor={volumeVozes} onChange={mudarVolumeVozes} />}
                     </div>
                   </>
                 ) : (
@@ -1136,6 +1157,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
                       Onda {hud.onda} · {hud.score.toLocaleString('pt-BR')} pts · {DIFICULDADES[nivel].rotulo}
                     </div>
                     {novoRecorde && <div style={{ fontSize: 13, fontWeight: 800, color: '#ffd88a' }}>🏆 Novo recorde!</div>}
+                    <SalvarNoRanking key={partida.id} pontos={partida.pontos} andar={partida.andar} onda={partida.onda} dificuldade={nivel} corBotao={MG.accent} />
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button type="button" onClick={iniciar} style={botao('#ef4444')}>Jogar de novo</button>
                       <button type="button" onClick={() => mudarEtapa('menu')} style={botao(MG.accent)}>Menu</button>
@@ -1206,6 +1228,20 @@ function VolumeVozes({ valor, onChange }: { valor: number; onChange: (v: number)
         onChange={ev => onChange(Number(ev.target.value))}
         aria-label="Volume das vozes"
         style={{ width: '100%', accentColor: '#ef4444' }}
+      />
+    </label>
+  )
+}
+
+function FalasMonstros({ ligadas, onChange }: { ligadas: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 13, fontWeight: 700, color: MG.ink, cursor: 'pointer' }}>
+      <span>👹 Falas dos monstros: {ligadas ? 'ligadas' : 'desligadas'}</span>
+      <input
+        type="checkbox" role="switch" checked={ligadas}
+        onChange={ev => onChange(ev.target.checked)}
+        aria-label="Falas dos monstros"
+        style={{ width: 20, height: 20, accentColor: '#ef4444', cursor: 'pointer', flexShrink: 0 }}
       />
     </label>
   )

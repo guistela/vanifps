@@ -100,6 +100,51 @@ describe('monstros', () => {
   })
 })
 
+const pontuacao = (extra: Record<string, unknown> = {}) => ({
+  nome: 'Vani', pontos: 1200, andar: 2, onda: 3, dificuldade: 'normal', criadoEm: serverTimestamp(), ...extra,
+})
+
+describe('ranking', () => {
+  it('qualquer um lê', async () => {
+    await assertSucceeds(getDocs(collection(anonimo(), 'ranking')))
+  })
+  it('qualquer um cria pontuação válida', async () => {
+    await assertSucceeds(addDoc(collection(anonimo(), 'ranking'), pontuacao()))
+    await assertSucceeds(addDoc(collection(outro(), 'ranking'), pontuacao({ nome: 'x'.repeat(20), dificuldade: 'dificil', pontos: 0 })))
+    await assertSucceeds(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: 10_000_000, andar: 999, onda: 99, dificuldade: 'facil' })))
+  })
+  it('recusa campo a mais ou a menos', async () => {
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ extra: 1 })))
+    const { onda: _, ...semOnda } = pontuacao()
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), semOnda))
+  })
+  it('recusa nome longo ou vazio', async () => {
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ nome: 'x'.repeat(21) })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ nome: '' })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ nome: 7 })))
+  })
+  it('recusa números fora dos limites ou quebrados', async () => {
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: -1 })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: 10_000_001 })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: 1.5 })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ andar: 0 })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ onda: 100 })))
+  })
+  it('recusa dificuldade desconhecida e data do cliente', async () => {
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ dificuldade: 'insano' })))
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ criadoEm: new Date(0) })))
+  })
+  it('sem update nem delete, nem do dono', async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'ranking/r1'), { nome: 'Vani', pontos: 10, andar: 1, onda: 1, dificuldade: 'normal' })
+    })
+    await assertFails(updateDoc(doc(anonimo(), 'ranking/r1'), { pontos: 999 }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 999 }))
+    await assertFails(deleteDoc(doc(anonimo(), 'ranking/r1')))
+    await assertFails(deleteDoc(doc(dono(), 'ranking/r1')))
+  })
+})
+
 describe('resto do banco', () => {
   it('nega tudo', async () => {
     await assertFails(getDocs(collection(anonimo(), 'qualquer')))

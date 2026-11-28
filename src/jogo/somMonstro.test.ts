@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { escolherSonsVivos, midiaDoMonstro, somVivoDevido } from './somMonstro'
+import { escolherSonsVivos, midiaDoMonstro, somDeMonstroLiberado, somVivoDevido } from './somMonstro'
 import type { ConfigsMonstros } from '../midia/monstros'
 import type { Midia } from '../midia/tipos'
 
@@ -68,5 +68,14 @@ describe('escolherSonsVivos', () => {
   })
   it('aceita outro teto', () => {
     expect(escolherSonsVivos(c, 0, 3)).toEqual([2, 3, 1])
+  })
+})
+
+describe('somDeMonstroLiberado', () => {
+  it('só toca com falas ligadas, som ligado e volume acima de zero', () => {
+    expect(somDeMonstroLiberado({ falas: true, mudo: false, volume: 0.5 })).toBe(true)
+    expect(somDeMonstroLiberado({ falas: false, mudo: false, volume: 1 })).toBe(false)
+    expect(somDeMonstroLiberado({ falas: true, mudo: true, volume: 1 })).toBe(false)
+    expect(somDeMonstroLiberado({ falas: true, mudo: false, volume: 0 })).toBe(false)
   })
 })

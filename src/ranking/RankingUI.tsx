@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react'
+import type { NivelDificuldade } from '../jogo/cacadaLogica'
+import { ranking } from './fonte'
+import { NOME_MAX } from './nome'
+import { entradaParaSalvar, type LinhaRanking } from './ranking'
+
+const COR = { surface: '#141414', line: '#2a2a2a', ink: '#ffffff', muted: '#aaaaaa', ouro: '#ffd88a', erro: '#f87171' } as const
+const CHAVE_NOME = 'vanifps:nomeRanking'
+
+function lerNome(): string {
+  try { return localStorage.getItem(CHAVE_NOME) ?? '' } catch { return '' }
+}
+
+type Carga = { tipo: 'carregando' } | { tipo: 'erro' } | { tipo: 'ok'; linhas: LinhaRanking[] }
+
+export function RankingCard() {
+  const [carga, setCarga] = useState<Carga>({ tipo: 'carregando' })
+  useEffect(() => {
+    if (!ranking) return
+    let ativo = true
+    ranking.top().then(
+      linhas => { if (ativo) setCarga({ tipo: 'ok', linhas }) },
+      err => { console.error('Falha ao ler o ranking:', err); if (ativo) setCarga({ tipo: 'erro' }) },
+    )
+    return () => { ativo = false }
+  }, [])
+
+  if (!ranking) return <div style={{ fontSize: 12, color: COR.muted }}>Ranking indisponível.</div>
+  return (
+    <section aria-label="Ranking" style={{ background: COR.surface, border: `1px solid ${COR.line}`, borderRadius: 12, padding: 14 }}>
+      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>🌎 RANKING</div>
+      {carga.tipo === 'carregando' && <div style={{ fontSize: 12, color: COR.muted }}>Carregando…</div>}
+      {carga.tipo === 'erro' && <div style={{ fontSize: 12, color: COR.muted }}>Ranking indisponível.</div>}
+      {carga.tipo === 'ok' && carga.linhas.length === 0 && (
+        <div style={{ fontSize: 12, color: COR.muted }}>Ninguém no ranking ainda.</div>
+      )}
+      {carga.tipo === 'ok' && carga.linhas.length > 0 && (
+        <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
+          {carga.linhas.map((l, k) => (
+            <li key={l.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 8, alignItems: 'baseline', fontSize: 13 }}>
+              <span style={{ fontWeight: 800, color: k === 0 ? COR.ouro : COR.muted, textAlign: 'right' }}>{k + 1}º</span>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700 }}>{l.nome}</span>
+                <span style={{ fontSize: 11, color: COR.muted }}>Andar {l.andar}</span>
+              </span>
+              <span style={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{l.pontos.toLocaleString('pt-BR')}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+type Envio = { tipo: 'pronto' } | { tipo: 'salvando' } | { tipo: 'salvo'; posicao: number | null } | { tipo: 'erro'; msg: string }
+
+/** Uma gravação por partida: o pai troca a `key` a cada jogo novo. */
+export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao }: {
+  pontos: number; andar: number; onda: number; dificuldade: NivelDificuldade; corBotao: string
+}) {
+  const [nome, setNome] = useState(lerNome)
+  const [envio, setEnvio] = useState<Envio>({ tipo: 'pronto' })
+  if (!ranking || pontos <= 0) return null
+  const fonte = ranking
+
+  const salvar = async () => {
+    const entrada = entradaParaSalvar({ nome, pontos, andar, onda, dificuldade })
+    if (!entrada) { setEnvio({ tipo: 'erro', msg: 'Digite seu nome.' }); return }
+    setEnvio({ tipo: 'salvando' })
+    try {
+      const posicao = await fonte.salvar(entrada)
+      try { localStorage.setItem(CHAVE_NOME, entrada.nome) } catch { /* sem storage */ }
+      setNome(entrada.nome)
+      setEnvio({ tipo: 'salvo', posicao })
+    } catch (err) {
+      console.error('Falha ao salvar no ranking:', err)
+      setEnvio({ tipo: 'erro', msg: 'Não deu para salvar. Tente de novo.' })
+    }
+  }
+
+  const travado = envio.tipo === 'salvando' || envio.tipo === 'salvo'
+  return (
+    <form
+      onSubmit={ev => { ev.preventDefault(); if (!travado) void salvar() }}
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, width: 'min(300px, 100%)' }}
+    >
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input
+          value={nome}
+          onChange={ev => { setNome(ev.target.value); if (envio.tipo === 'erro') setEnvio({ tipo: 'pronto' }) }}
+          maxLength={NOME_MAX * 2}
+          placeholder="Seu nome"
+          aria-label="Seu nome"
+          disabled={travado}
+          autoComplete="nickname"
+          style={{
+            flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: 10, fontSize: 16, fontFamily: 'inherit',
+            background: '#000', color: COR.ink, border: `1px solid ${COR.line}`,
+          }}
+        />
+        <button type="submit" disabled={travado} style={{
+          border: `1px solid ${corBotao}80`, background: `${corBotao}26`, color: corBotao, borderRadius: 10,
+          padding: '10px 12px', fontSize: 13, fontWeight: 800, fontFamily: 'inherit',
+          cursor: travado ? 'default' : 'pointer', opacity: travado ? 0.5 : 1, whiteSpace: 'nowrap',
+        }}>
+          {envio.tipo === 'salvando' ? 'Salvando…' : 'Salvar no ranking'}
+        </button>
+      </div>
+      {envio.tipo === 'salvo' && (
+        <div role="status" style={{ fontSize: 13, fontWeight: 800, color: COR.ouro, textAlign: 'center' }}>
+          {envio.posicao ? `Salvo! Você ficou em ${envio.posicao}º lugar.` : 'Salvo!'}
+        </div>
+      )}
+      {envio.tipo === 'erro' && <div role="alert" style={{ fontSize: 12, color: COR.erro, textAlign: 'center' }}>{envio.msg}</div>}
+    </form>
+  )
+}

@@ -47,3 +47,8 @@ export function escolherSonsVivos(candidatos: readonly { id: number; dist: numbe
   const vagas = Math.max(0, max - tocandoAgora)
   return [...candidatos].sort((a, b) => a.dist - b.dist).slice(0, vagas).map(c => c.id)
 }
+
+/** Fala, som de vivo e som de morte passam todos por aqui. */
+export function somDeMonstroLiberado({ falas, mudo, volume }: { falas: boolean; mudo: boolean; volume: number }): boolean {
+  return falas && !mudo && volume > 0
+}

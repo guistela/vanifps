@@ -60,6 +60,28 @@ service cloud.firestore {
         && request.resource.data.atualizadoEm == request.time;
     }
 
+    // Ranking público: qualquer um lê e grava a própria pontuação; ninguém edita nem apaga.
+    // Tetos iguais aos de src/ranking/ranking.ts.
+    match /ranking/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'criadoEm'])
+        && request.resource.data.keys().hasAll(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'criadoEm'])
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 1
+        && request.resource.data.nome.size() <= 20
+        && request.resource.data.pontos is int
+        && request.resource.data.pontos >= 0
+        && request.resource.data.pontos <= 10000000
+        && request.resource.data.andar is int
+        && request.resource.data.andar >= 1
+        && request.resource.data.andar <= 999
+        && request.resource.data.onda is int
+        && request.resource.data.onda >= 1
+        && request.resource.data.onda <= 99
+        && request.resource.data.dificuldade in ['facil', 'normal', 'dificil']
+        && request.resource.data.criadoEm == request.time;
+    }
+
     match /{documento=**} {
       allow read, write: if false;
     }
