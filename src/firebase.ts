@@ -1,5 +1,4 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
-import { getAuth, type Auth } from 'firebase/auth'
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, type Firestore } from 'firebase/firestore'
 
 const env = import.meta.env
@@ -17,9 +16,8 @@ export const firebaseConfigurado = Boolean(config.apiKey && config.projectId && 
 // Inicia sob demanda: o modo demo e o jogo sem config nunca tocam no Firebase.
 let app: FirebaseApp | null = null
 let db: Firestore | null = null
-let auth: Auth | null = null
 
-function obterApp(): FirebaseApp {
+export function obterApp(): FirebaseApp {
   if (!firebaseConfigurado) throw new Error('Firebase sem configuração (.env).')
   app ??= initializeApp(config)
   return app
@@ -30,9 +28,4 @@ export function obterDb(): Firestore {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   })
   return db
-}
-
-export function obterAuth(): Auth {
-  auth ??= getAuth(obterApp())
-  return auth
 }

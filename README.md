@@ -24,6 +24,7 @@ Outros comandos:
 
 Modo demo (só em `npm run dev`): abra `/?demo=1`. Usa fotos geradas e bipes, sem Firestore. A Galinha tem foto, som de vivo e som de morte próprios.
 A config em demo abre em `/#/config?demo=1`: pula o login e não grava nada.
+No demo, a tecla **K** encerra a partida com pontos (atalho para testar o fim de jogo). O nome "Galo Doido" já tem outro dono, para ver o conflito.
 
 O `.npmrc` liga `legacy-peer-deps`. Motivo: o `vite-plugin-pwa` ainda não declara suporte ao Vite 8, e o npm quebra na resolução.
 
@@ -67,9 +68,16 @@ Apagar na Biblioteca uma mídia em uso mostra quem usa. Confirmar tira a referê
 Cada inimigo fala no máximo uma vez por onda. Fala o mais perto, até 6 células, com 2,5 s entre falas.
 O volume das vozes fica no menu e na pausa.
 
+## Ranking: dono do nome
+
+O primeiro aparelho que salva um nome fica dono dele (`nomes/{chave}`). Outro aparelho com o mesmo nome não salva.
+A chave ignora caixa, acento e espaços repetidos ("José  Silva" = "jose silva").
+O aparelho entra com login **anônimo** só ao salvar no ranking. Quem já entrou com Google usa o próprio uid.
+Limpar os dados do navegador perde o login anônimo e, com ele, os nomes daquele aparelho.
+
 ## Deploy
 
-Requer Firebase CLI logado. O Auth precisa do provedor Google ativo no console.
+Requer Firebase CLI logado. O Auth precisa dos provedores **Google** e **Anônimo** ativos no console (Authentication → Método de login).
 
 ```bash
 firebase use --add          # escolhe o projeto e cria o .firebaserc

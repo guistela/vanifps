@@ -1,9 +1,16 @@
-import { addDoc, collection, getCountFromServer, getDocs, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore'
+import { addDoc, collection, doc, getCountFromServer, getDoc, getDocFromServer, getDocs, limit, orderBy, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { firebaseConfigurado, obterDb } from '../firebase'
 import { modoDemo } from '../demo'
-import { criarRankingMemoria, TOP_RANKING, type EntradaRanking, type LinhaRanking, type Ranking } from './ranking'
+import { chaveDoNome } from './nome'
+import { criarRankingMemoria, situacaoDoNome, TOP_RANKING, type EntradaRanking, type LinhaRanking, type Ranking } from './ranking'
 
 const COL_RANKING = 'ranking'
+const COL_NOMES = 'nomes'
+
+// Auth só carrega quando alguém mexe no nome do ranking (chunk próprio).
+const auth = () => import('../firebaseAuth')
+
+const codigo = (err: unknown) => (err as { code?: string } | null)?.code ?? ''
 const DIFICULDADES_VALIDAS = ['facil', 'normal', 'dificil'] as const
 
 function rankingFirestore(): Ranking {
@@ -23,13 +30,37 @@ function rankingFirestore(): Ranking {
       }
       return linhas
     },
+    async donoDoNome(nome) {
+      const chave = chaveDoNome(nome)
+      if (!chave) return 'livre'
+      const snap = await getDoc(doc(obterDb(), COL_NOMES, chave))
+      if (!snap.exists()) return 'livre'
+      return situacaoDoNome(String(snap.data().uid), await (await auth()).uidAtual())
+    },
     async salvar(e: EntradaRanking) {
-      await addDoc(col(), { ...e, criadoEm: serverTimestamp() })
+      const chave = chaveDoNome(e.nome)
+      if (!chave) throw new Error('Nome sem letra nem número.')
+      const uid = await (await auth()).uidParaRanking()
+      const ref = doc(obterDb(), COL_NOMES, chave)
+      // Do servidor: o cache local pode não ter visto quem reservou antes.
+      const snap = await getDocFromServer(ref)
+      if (snap.exists()) {
+        if (snap.data().uid !== uid) return { tipo: 'nomeComDono' }
+      } else {
+        try {
+          await setDoc(ref, { uid, nome: e.nome, criadoEm: serverTimestamp() })
+        } catch (err) {
+          // Outro aparelho reservou entre a leitura e a escrita: a regra nega o update.
+          if (['permission-denied', 'already-exists'].includes(codigo(err))) return { tipo: 'nomeComDono' }
+          throw err
+        }
+      }
+      await addDoc(col(), { ...e, uid, chave, criadoEm: serverTimestamp() })
       try {
         const acima = await getCountFromServer(query(col(), where('pontos', '>', e.pontos)))
-        return acima.data().count + 1
+        return { tipo: 'salvo', posicao: acima.data().count + 1 }
       } catch {
-        return null
+        return { tipo: 'salvo', posicao: null }
       }
     },
   }
@@ -44,6 +75,7 @@ const DEMO: EntradaRanking[] = [
 ]
 
 /** null: sem Firebase (e fora do demo), o ranking some da tela. */
+// Demo: um uid por aba e "Galo Doido" já reservado por outro, para ver o conflito.
 export const ranking: Ranking | null = modoDemo
-  ? criarRankingMemoria(DEMO)
+  ? criarRankingMemoria(DEMO, { uid: `demo-${Math.random().toString(36).slice(2, 10)}`, nomes: { 'galo-doido': 'demo-outro' } })
   : firebaseConfigurado ? rankingFirestore() : null

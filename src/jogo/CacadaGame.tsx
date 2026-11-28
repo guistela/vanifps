@@ -12,6 +12,7 @@ import { quemFala } from './falas'
 import { criarVozes } from './vozes'
 import { DIST_SOM_VIVO, escolherSonsVivos, midiaDoMonstro, somDeMonstroLiberado, somVivoDevido, type MidiaMonstro } from './somMonstro'
 import { RankingCard, SalvarNoRanking } from '../ranking/RankingUI'
+import { modoDemo } from '../demo'
 import type { FotoMidia, Midia } from '../midia/tipos'
 import type { ConfigsMonstros } from '../midia/monstros'
 import {
@@ -767,6 +768,8 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
       }
       if (etapaRef.current !== 'jogando') return
       const e = estadoRef.current
+      // Só no ?demo=1 (dev): K encerra a partida com pontos, para testar o fim de jogo.
+      if (modoDemo && k === 'k' && e) { e.score = Math.max(e.score, 1234); e.jogador = { ...e.jogador, vida: 0 }; return }
       const indice = Number(k) - 1
       if (e && ORDEM_ARMAS[indice]) { e.arsenal = trocar(e.arsenal, ORDEM_ARMAS[indice]); return }
       if (e && (k === 'q' || k === 'e')) { e.arsenal = proximaArma(e.arsenal, k === 'e' ? 1 : -1); return }

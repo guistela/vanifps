@@ -60,12 +60,36 @@ service cloud.firestore {
         && request.resource.data.atualizadoEm == request.time;
     }
 
-    // Ranking público: qualquer um lê e grava a própria pontuação; ninguém edita nem apaga.
-    // Tetos iguais aos de src/ranking/ranking.ts.
+    // Nome do ranking: o primeiro aparelho (uid, anônimo ou Google) que grava fica dono.
+    // A chave vem de chaveDoNome (src/ranking/nome.ts). Ninguém edita nem apaga.
+    function chaveValida(c) {
+      return c is string && c.matches('^[a-z0-9-]{1,40}$');
+    }
+
+    match /nomes/{chave} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && chaveValida(chave)
+        && request.resource.data.keys().hasOnly(['uid', 'nome', 'criadoEm'])
+        && request.resource.data.keys().hasAll(['uid', 'nome', 'criadoEm'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 1
+        && request.resource.data.nome.size() <= 20
+        && request.resource.data.criadoEm == request.time;
+    }
+
+    // Ranking público: qualquer um lê; grava só com nome reservado no próprio uid; ninguém edita nem apaga.
+    // Docs antigos sem uid seguem legíveis. Tetos iguais aos de src/ranking/ranking.ts.
     match /ranking/{id} {
       allow read: if true;
-      allow create: if request.resource.data.keys().hasOnly(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'criadoEm'])
-        && request.resource.data.keys().hasAll(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'criadoEm'])
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])
+        && request.resource.data.keys().hasAll(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])
+        && request.resource.data.uid == request.auth.uid
+        && chaveValida(request.resource.data.chave)
+        && exists(/databases/$(database)/documents/nomes/$(request.resource.data.chave))
+        && get(/databases/$(database)/documents/nomes/$(request.resource.data.chave)).data.uid == request.auth.uid
         && request.resource.data.nome is string
         && request.resource.data.nome.size() >= 1
         && request.resource.data.nome.size() <= 20

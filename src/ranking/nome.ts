@@ -14,3 +14,21 @@ export function limparNome(s: string): string | null {
   }
   return cortado.trimEnd() || null
 }
+
+/**
+ * Id do doc em `nomes/`: "José  Silva" e "jose silva" são o mesmo dono.
+ * Casa com o regex da regra (^[a-z0-9-]{1,40}$). Sem letra nem número, null.
+ */
+export function chaveDoNome(nome: string): string | null {
+  const limpo = limparNome(nome)
+  if (!limpo) return null
+  const chave = limpo
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/ /g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  return chave || null
+}

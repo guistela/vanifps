@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth'
-import { firebaseConfigurado, obterAuth } from '../firebase'
+import { firebaseConfigurado } from '../firebase'
+import { obterAuth } from '../firebaseAuth'
 import * as repo from '../midia/repositorio'
 import * as repoMonstros from '../midia/monstros'
 import { monstrosQueUsam, semMidia, type ConfigMonstro, type ConfigsMonstros } from '../midia/monstros'
@@ -29,7 +30,8 @@ export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) =>
 
   useEffect(() => {
     if (!firebaseConfigurado || modoDemo) return
-    return onAuthStateChanged(obterAuth(), setUsuario)
+    // Login anônimo é só do ranking: aqui conta como sem login.
+    return onAuthStateChanged(obterAuth(), u => setUsuario(u && !u.isAnonymous ? u : null))
   }, [])
 
   // Demo (só em dev) pula o login e guarda tudo em memória.

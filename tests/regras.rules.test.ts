@@ -100,47 +100,107 @@ describe('monstros', () => {
   })
 })
 
+const jogador = () => env.authenticatedContext('jog1').firestore()
+const jogador2 = () => env.authenticatedContext('jog2').firestore()
+const reserva = (uid: string, extra: Record<string, unknown> = {}) => ({ uid, nome: 'Vani', criadoEm: serverTimestamp(), ...extra })
 const pontuacao = (extra: Record<string, unknown> = {}) => ({
-  nome: 'Vani', pontos: 1200, andar: 2, onda: 3, dificuldade: 'normal', criadoEm: serverTimestamp(), ...extra,
+  nome: 'Vani', pontos: 1200, andar: 2, onda: 3, dificuldade: 'normal', uid: 'jog1', chave: 'vani', criadoEm: serverTimestamp(), ...extra,
+})
+const reservarVani = () => env.withSecurityRulesDisabled(async ctx => {
+  await setDoc(doc(ctx.firestore(), 'nomes/vani'), { uid: 'jog1', nome: 'Vani' })
+})
+
+describe('nomes', () => {
+  it('qualquer um lê', async () => {
+    await assertSucceeds(getDocs(collection(anonimo(), 'nomes')))
+  })
+  it('logado reserva nome livre no próprio uid', async () => {
+    await assertSucceeds(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1')))
+  })
+  it('segundo aparelho não pega nome já reservado', async () => {
+    await assertSucceeds(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1')))
+    await assertFails(setDoc(doc(jogador2(), 'nomes/vani'), reserva('jog2')))
+  })
+  it('recusa sem login, uid alheio, chave fora do padrão e formato inválido', async () => {
+    await assertFails(setDoc(doc(anonimo(), 'nomes/vani'), reserva('jog1')))
+    await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog2')))
+    await assertFails(setDoc(doc(jogador(), 'nomes/Vani'), reserva('jog1')))
+    await assertFails(setDoc(doc(jogador(), 'nomes/' + 'a'.repeat(41)), reserva('jog1')))
+    await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1', { nome: 'x'.repeat(21) })))
+    await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1', { nome: '' })))
+    await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1', { extra: 1 })))
+    await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1', { criadoEm: new Date(0) })))
+  })
+  it('sem update nem delete, nem do dono do nome', async () => {
+    await reservarVani()
+    await assertFails(updateDoc(doc(jogador(), 'nomes/vani'), { nome: 'Outra' }))
+    await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1')))
+    await assertFails(deleteDoc(doc(jogador(), 'nomes/vani')))
+    await assertFails(deleteDoc(doc(dono(), 'nomes/vani')))
+  })
 })
 
 describe('ranking', () => {
-  it('qualquer um lê', async () => {
+  it('qualquer um lê, inclusive docs antigos sem uid', async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'ranking/velho'), { nome: 'Vani', pontos: 10, andar: 1, onda: 1, dificuldade: 'normal' })
+    })
     await assertSucceeds(getDocs(collection(anonimo(), 'ranking')))
   })
-  it('qualquer um cria pontuação válida', async () => {
-    await assertSucceeds(addDoc(collection(anonimo(), 'ranking'), pontuacao()))
-    await assertSucceeds(addDoc(collection(outro(), 'ranking'), pontuacao({ nome: 'x'.repeat(20), dificuldade: 'dificil', pontos: 0 })))
-    await assertSucceeds(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: 10_000_000, andar: 999, onda: 99, dificuldade: 'facil' })))
+  it('dono reserva o nome e grava pontuação válida', async () => {
+    await assertSucceeds(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1')))
+    await assertSucceeds(addDoc(collection(jogador(), 'ranking'), pontuacao()))
+    await assertSucceeds(addDoc(collection(jogador(), 'ranking'), pontuacao({ nome: 'x'.repeat(20), dificuldade: 'dificil', pontos: 0 })))
+    await assertSucceeds(addDoc(collection(jogador(), 'ranking'), pontuacao({ pontos: 10_000_000, andar: 999, onda: 99, dificuldade: 'facil' })))
   })
-  it('recusa campo a mais ou a menos', async () => {
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ extra: 1 })))
+  it('recusa nome reservado por outro uid', async () => {
+    await reservarVani()
+    await assertFails(addDoc(collection(jogador2(), 'ranking'), pontuacao({ uid: 'jog2' })))
+    await assertFails(addDoc(collection(jogador2(), 'ranking'), pontuacao()))
+  })
+  it('recusa nome sem reserva', async () => {
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao()))
+  })
+  it('recusa sem login', async () => {
+    await reservarVani()
+    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao()))
+  })
+  it('recusa campo a mais ou a menos, e chave fora do padrão', async () => {
+    await reservarVani()
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ extra: 1 })))
     const { onda: _, ...semOnda } = pontuacao()
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), semOnda))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), semOnda))
+    const { uid: _u, chave: _c, ...semDono } = pontuacao()
+    await assertFails(addDoc(collection(jogador(), 'ranking'), semDono))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ chave: 'Vani' })))
   })
   it('recusa nome longo ou vazio', async () => {
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ nome: 'x'.repeat(21) })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ nome: '' })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ nome: 7 })))
+    await reservarVani()
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ nome: 'x'.repeat(21) })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ nome: '' })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ nome: 7 })))
   })
   it('recusa números fora dos limites ou quebrados', async () => {
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: -1 })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: 10_000_001 })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ pontos: 1.5 })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ andar: 0 })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ onda: 100 })))
+    await reservarVani()
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ pontos: -1 })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ pontos: 10_000_001 })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ pontos: 1.5 })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ andar: 0 })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ onda: 100 })))
   })
   it('recusa dificuldade desconhecida e data do cliente', async () => {
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ dificuldade: 'insano' })))
-    await assertFails(addDoc(collection(anonimo(), 'ranking'), pontuacao({ criadoEm: new Date(0) })))
+    await reservarVani()
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ dificuldade: 'insano' })))
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ criadoEm: new Date(0) })))
   })
   it('sem update nem delete, nem do dono', async () => {
+    await reservarVani()
     await env.withSecurityRulesDisabled(async ctx => {
-      await setDoc(doc(ctx.firestore(), 'ranking/r1'), { nome: 'Vani', pontos: 10, andar: 1, onda: 1, dificuldade: 'normal' })
+      await setDoc(doc(ctx.firestore(), 'ranking/r1'), { nome: 'Vani', pontos: 10, andar: 1, onda: 1, dificuldade: 'normal', uid: 'jog1', chave: 'vani' })
     })
-    await assertFails(updateDoc(doc(anonimo(), 'ranking/r1'), { pontos: 999 }))
+    await assertFails(updateDoc(doc(jogador(), 'ranking/r1'), { pontos: 999 }))
     await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 999 }))
-    await assertFails(deleteDoc(doc(anonimo(), 'ranking/r1')))
+    await assertFails(deleteDoc(doc(jogador(), 'ranking/r1')))
     await assertFails(deleteDoc(doc(dono(), 'ranking/r1')))
   })
 })

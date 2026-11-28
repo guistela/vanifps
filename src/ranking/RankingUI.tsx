@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { NivelDificuldade } from '../jogo/cacadaLogica'
 import { ranking } from './fonte'
-import { NOME_MAX } from './nome'
-import { entradaParaSalvar, type LinhaRanking } from './ranking'
+import { chaveDoNome, NOME_MAX } from './nome'
+import { entradaParaSalvar, type DonoDoNome, type LinhaRanking } from './ranking'
 
 const COR = { surface: '#141414', line: '#2a2a2a', ink: '#ffffff', muted: '#aaaaaa', ouro: '#ffd88a', erro: '#f87171' } as const
 const CHAVE_NOME = 'vanifps:nomeRanking'
+const MSG_COM_DONO = 'Esse nome já tem dono. Escolha outro.'
 
 function lerNome(): string {
   try { return localStorage.getItem(CHAVE_NOME) ?? '' } catch { return '' }
@@ -60,18 +61,41 @@ export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao }: 
 }) {
   const [nome, setNome] = useState(lerNome)
   const [envio, setEnvio] = useState<Envio>({ tipo: 'pronto' })
+  const [dono, setDono] = useState<{ chave: string; dono: DonoDoNome } | null>(null)
+  const chave = chaveDoNome(nome)
+
+  // Dica sob o campo: consulta o dono do nome 400 ms depois da última tecla.
+  useEffect(() => {
+    if (!ranking || !chave || envio.tipo === 'salvo') return
+    const fonte = ranking
+    let ativo = true
+    const t = setTimeout(() => {
+      fonte.donoDoNome(chave).then(d => { if (ativo) setDono({ chave, dono: d }) }, () => { /* dica é opcional */ })
+    }, 400)
+    return () => { ativo = false; clearTimeout(t) }
+  }, [chave, envio.tipo])
+
   if (!ranking || pontos <= 0) return null
   const fonte = ranking
+  const dica = dono && dono.chave === chave ? dono.dono : null
 
   const salvar = async () => {
     const entrada = entradaParaSalvar({ nome, pontos, andar, onda, dificuldade })
     if (!entrada) { setEnvio({ tipo: 'erro', msg: 'Digite seu nome.' }); return }
+    const chaveEntrada = chaveDoNome(entrada.nome)
+    if (!chaveEntrada) { setEnvio({ tipo: 'erro', msg: 'Use letras ou números no nome.' }); return }
     setEnvio({ tipo: 'salvando' })
     try {
-      const posicao = await fonte.salvar(entrada)
+      const r = await fonte.salvar(entrada)
+      if (r.tipo === 'nomeComDono') {
+        setDono({ chave: chaveEntrada, dono: 'outro' })
+        setEnvio({ tipo: 'erro', msg: MSG_COM_DONO })
+        return
+      }
       try { localStorage.setItem(CHAVE_NOME, entrada.nome) } catch { /* sem storage */ }
       setNome(entrada.nome)
-      setEnvio({ tipo: 'salvo', posicao })
+      setDono({ chave: chaveEntrada, dono: 'meu' })
+      setEnvio({ tipo: 'salvo', posicao: r.posicao })
     } catch (err) {
       console.error('Falha ao salvar no ranking:', err)
       setEnvio({ tipo: 'erro', msg: 'Não deu para salvar. Tente de novo.' })
@@ -106,6 +130,12 @@ export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao }: 
           {envio.tipo === 'salvando' ? 'Salvando…' : 'Salvar no ranking'}
         </button>
       </div>
+      {envio.tipo !== 'salvo' && envio.tipo !== 'erro' && dica === 'meu' && (
+        <div style={{ fontSize: 12, color: COR.muted, textAlign: 'center' }}>✓ Nome seu neste aparelho</div>
+      )}
+      {envio.tipo !== 'salvo' && envio.tipo !== 'erro' && dica === 'outro' && (
+        <div role="alert" style={{ fontSize: 12, color: COR.erro, textAlign: 'center' }}>{MSG_COM_DONO}</div>
+      )}
       {envio.tipo === 'salvo' && (
         <div role="status" style={{ fontSize: 13, fontWeight: 800, color: COR.ouro, textAlign: 'center' }}>
           {envio.posicao ? `Salvo! Você ficou em ${envio.posicao}º lugar.` : 'Salvo!'}
