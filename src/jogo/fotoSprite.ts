@@ -1,4 +1,4 @@
-import { STATS_INIMIGO, alturaCorpo, altitude, difAngulo, ehChefe, type Inimigo, type Jogador } from './cacadaLogica'
+import type { CabecaNaTela } from './cacadaModelo'
 
 const LADO_SPRITE = 128
 const ANEL = 10
@@ -65,35 +65,25 @@ function tingido(sprite: HTMLCanvasElement, atingido: number): HTMLCanvasElement
 }
 
 /**
- * Billboard estilo Doom: a foto sempre de frente, base no chão (ou na altitude
- * do voador), cortada coluna a coluna pelo z-buffer das paredes.
+ * Foto como rosto: desenhada sobre a cabeça do modelo 3D, sempre de frente,
+ * cortada coluna a coluna pelo z-buffer das paredes.
  */
-export function desenharInimigoFoto(
-  ctx: CanvasRenderingContext2D, i: Inimigo, j: Jogador, agora: number,
-  largura: number, altura: number, focal: number, zbuf: Float32Array,
-  horizonte: number, atingido: number, sprite: HTMLCanvasElement,
+export function desenharFotoNaCabeca(
+  ctx: CanvasRenderingContext2D, cab: CabecaNaTela, largura: number, zbuf: Float32Array,
+  atingido: number, sprite: HTMLCanvasElement,
 ) {
-  const ang = difAngulo(Math.atan2(i.y - j.y, i.x - j.x), j.ang)
-  const perp = Math.hypot(i.x - j.x, i.y - j.y) * Math.cos(ang)
-  if (perp <= 0.15) return
-  const alturaParede = altura / perp
-  const chefe = ehChefe(i.tipo)
-  // Diâmetro em unidades de parede: segue o tamanho do bicho, com piso para o rato ler de longe.
-  const diametro = Math.max(0.42, Math.min(alturaCorpo(i.tipo), 0.9 * STATS_INIMIGO[i.tipo].escala)) * (chefe ? 1.2 : 1)
-  const tam = alturaParede * diametro
-  const bob = Math.abs(Math.sin((i.passos ?? 0) * 16)) * 0.04 * alturaParede + (altitude(i) > 0 ? Math.sin(agora / 160 + i.id) * 0.03 * alturaParede : 0)
-  const cx = largura / 2 + Math.tan(ang) * focal
-  const topo = horizonte + alturaParede / 2 - altitude(i) * alturaParede - tam - bob
-  const x0 = Math.max(0, Math.floor(cx - tam / 2))
-  const x1 = Math.min(largura - 1, Math.ceil(cx + tam / 2))
-  if (x0 > x1) return
+  const tam = cab.raio * 2
+  const x0 = Math.max(0, Math.floor(cab.x - cab.raio))
+  const x1 = Math.min(largura - 1, Math.ceil(cab.x + cab.raio))
+  if (x0 > x1 || tam < 1) return
   const img = atingido > 0 ? tingido(sprite, atingido) : sprite
+  const topo = cab.y - cab.raio
   let inicio = -1
   for (let x = x0; x <= x1 + 1; x++) {
-    const visivel = x <= x1 && zbuf[x] > perp
+    const visivel = x <= x1 && zbuf[x] > cab.z
     if (visivel && inicio < 0) inicio = x
     if (!visivel && inicio >= 0) {
-      const sx = ((inicio - (cx - tam / 2)) / tam) * img.width
+      const sx = ((inicio - (cab.x - cab.raio)) / tam) * img.width
       const sw = ((x - inicio) / tam) * img.width
       ctx.drawImage(img, sx, 0, sw, img.height, inicio, topo, x - inicio, tam)
       inicio = -1

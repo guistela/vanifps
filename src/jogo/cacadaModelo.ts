@@ -203,3 +203,46 @@ export function desenharInimigo(
     else ctx.globalAlpha = alpha
   }
 }
+
+export interface CabecaNaTela { x: number; y: number; z: number; raio: number }
+
+/**
+ * Centro da cabeça do modelo na tela, para colar a foto como rosto. Segue as
+ * mesmas posições do `desenharInimigo` (passo, bicada, cabeça maior do
+ * pintinho e do cuspidor). `raio` já vem um pouco maior que a cabeça, para a
+ * foto ler de longe. null = atrás do jogador.
+ */
+export function projetarCabeca(
+  i: Inimigo, j: Jogador, largura: number, altura: number, focal: number, horizonte: number, agora: number,
+): CabecaNaTela | null {
+  const escala = STATS_INIMIGO[i.tipo].escala
+  const fase = (i.passos ?? 0) * 16
+  const balanco = Math.abs(Math.sin(fase)) * 0.045
+  let local: [number, number, number, number]
+  if (i.tipo === 'ovo') local = [0.1, Math.sin(fase * 0.5) * 0.06, 0.5, 0.2]
+  else if (i.tipo === 'urubu') local = [0.4, 0, 0.33, 0.13]
+  else if (i.tipo === 'rato') local = [0.38, 0, 0.17, 0.12]
+  else {
+    const tempoBicada = (agora - (i.ultimoAtaqueEm ?? -Infinity)) / 180
+    const bicada = tempoBicada < 1 ? Math.sin(tempoBicada * Math.PI) * 0.13 : 0
+    const cabecaGrande = i.tipo === 'pintinho' ? 1.35 : i.tipo === 'cuspidor' ? 1.15 : 1
+    local = [0.3 + bicada, 0, 0.68 + balanco, 0.19 * cabecaGrande]
+  }
+  const [x, y, z, r] = local
+  const ang = i.ang ?? 0
+  const frente = x * escala
+  const lado = y * escala
+  const dx = i.x - j.x + frente * Math.cos(ang) - lado * Math.sin(ang)
+  const dy = i.y - j.y + frente * Math.sin(ang) + lado * Math.cos(ang)
+  const ca = Math.cos(j.ang)
+  const sa = Math.sin(j.ang)
+  const profundidade = dx * ca + dy * sa
+  if (profundidade <= 0.15) return null
+  const inv = 1 / profundidade
+  return {
+    x: largura / 2 + (dy * ca - dx * sa) * focal * inv,
+    y: horizonte + (0.5 - altitude(i) - z * escala) * altura * inv,
+    z: profundidade,
+    raio: r * escala * altura * inv,
+  }
+}

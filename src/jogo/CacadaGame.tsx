@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { Maximize, Pause, Play, RotateCw, Settings } from 'lucide-react'
 import { createSfx, type ArcadeSfx } from './arcadeSfx'
-import { desenharInimigo } from './cacadaModelo'
+import { desenharInimigo, projetarCabeca } from './cacadaModelo'
 import { ARMAS, ORDEM_ARMAS, cheia, coletar, criarArsenal, gastar, podeUsar, proximaArma, trocar, type Arma, type Arsenal } from './cacadaArsenal'
 import { desenharArmaNaMao } from './cacadaArmasVisual'
 import { olharComMouse } from './cacadaMouse'
 import { emojiSprite } from './arcadeSprites'
-import { desenharInimigoFoto, prepararFotos } from './fotoSprite'
+import { desenharFotoNaCabeca, prepararFotos } from './fotoSprite'
 import { fotoDoInimigo } from './fotosInimigo'
 import { quemFala } from './falas'
 import { criarVozes } from './vozes'
@@ -263,8 +263,9 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
       const atingido = intensidadeAcerto(e.acertos.get(obj.id), agora)
       const idFoto = fotos.porTipo.get(obj.tipo) ?? fotoDoInimigo(obj.id, obj.tipo, fotos.lista)
       const sprite = idFoto ? fotos.sprites.get(idFoto) : undefined
-      if (sprite) desenharInimigoFoto(ctx, obj, j, agora, RW, RH, FOCAL, zbuf, horiz, atingido, sprite)
-      else desenharInimigo(ctx, obj, j, agora, RW, RH, FOCAL, zbuf, horiz, atingido)
+      desenharInimigo(ctx, obj, j, agora, RW, RH, FOCAL, zbuf, horiz, atingido)
+      const cabeca = sprite ? projetarCabeca(obj, j, RW, RH, FOCAL, horiz, agora) : null
+      if (cabeca && sprite) desenharFotoNaCabeca(ctx, cabeca, RW, zbuf, atingido, sprite)
       continue
     }
     const img = emojiSprite(obj.emoji, 32, obj.brilho)
@@ -430,11 +431,12 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
     }
   }, [])
   const toque = useMemo(() => window.matchMedia?.('(pointer: coarse)').matches ?? false, [])
-  const deitado = toque && janela.w > janela.h
+  const [emTelaCheia, setEmTelaCheia] = useState(false)
+  // PC em tela cheia usa o layout de tela inteira; o mouse trava o ponteiro em vez do manche.
+  const deitado = (toque && janela.w > janela.h) || (!toque && emTelaCheia)
   const tela = useMemo(() => criarTela(deitado ? larguraParaTela(janela.w, janela.h) : RW), [deitado, janela.w, janela.h])
   const telaRef = useRef(tela)
   useEffect(() => { telaRef.current = tela }, [tela])
-  const [emTelaCheia, setEmTelaCheia] = useState(false)
   useEffect(() => {
     const mudou = () => setEmTelaCheia(!!document.fullscreenElement)
     document.addEventListener('fullscreenchange', mudou)
@@ -453,7 +455,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
       .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })?.lock?.('landscape'))
       .catch(() => {})
   }
-  const podeTelaCheia = toque && typeof document.documentElement.requestFullscreen === 'function'
+  const podeTelaCheia = typeof document.documentElement.requestFullscreen === 'function'
 
   const mudarEtapa = (e: Etapa) => {
     entradaRef.current = { jx: 0, jy: 0, giro: 0, incl: 0, tiro: false, pulso: false, teclas: new Set() }
@@ -964,11 +966,11 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
         <span style={{ flex: 1 }} />
         {podeTelaCheia && etapa !== 'menu' && (
           <button
-            aria-label="Jogar deitado"
+            aria-label={toque ? 'Jogar deitado' : 'Tela cheia'}
             onClick={telaCheia}
             style={{ background: 'none', border: 'none', color: MG.ink, cursor: 'pointer', display: 'flex' }}
           >
-            <RotateCw size={20} />
+            {toque ? <RotateCw size={20} /> : <Maximize size={20} />}
           </button>
         )}
         {(etapa === 'jogando' || etapa === 'pausado') && (
@@ -1020,11 +1022,11 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
           {midia.audios.length > 0 && <VolumeVozes valor={volumeVozes} onChange={mudarVolumeVozes} />}
           {podeTelaCheia && (
             <button type="button" onClick={() => { telaCheia(); iniciar() }} style={{ ...botao('#ef4444'), width: '100%' }}>
-              Jogar deitado (tela cheia)
+              {toque ? 'Jogar deitado (tela cheia)' : 'Jogar em tela cheia'}
             </button>
           )}
           <button type="button" onClick={iniciar} style={{ ...botao(podeTelaCheia ? MG.accent : '#ef4444'), width: '100%' }}>
-            {podeTelaCheia ? 'Jogar em pé' : 'Começar'}
+            {!podeTelaCheia ? 'Começar' : toque ? 'Jogar em pé' : 'Jogar na janela'}
           </button>
           <p style={{ margin: 0, fontSize: 12, color: MG.muted, lineHeight: 1.5 }}>
             {toque && !podeTelaCheia ? 'No iPhone, desligue o bloqueio de rotação e deite o celular. ' : ''}Polegar esquerdo: mova-se para qualquer lado. Polegar direito: arraste para mirar para os lados, para cima e para baixo, e toque para atirar. Os voadores ficam no alto e os pequenos correm rente ao chão. No PC, clique na tela para mirar com o mouse: WASD anda, o botão esquerdo atira, a rodinha troca a arma e Esc pausa. Sem mouse, use as setas ← →, R/F para olhar para cima e para baixo, e Espaço para atirar. Teclas 1 a 4 ou Q/E trocam a arma.
@@ -1063,7 +1065,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
                         background: '#ffffff40', border: '1px solid #ffffff80',
                       }} />
                     </div>
-                  ) : (
+                  ) : toque && (
                     <div style={{
                       position: 'absolute', left: 'calc(env(safe-area-inset-left) + 40px)', bottom: 28, width: 96, height: 96,
                       borderRadius: '50%', border: '1px dashed #ffffff33', pointerEvents: 'none',
