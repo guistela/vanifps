@@ -61,13 +61,14 @@ service cloud.firestore {
     }
 
     // Nome do ranking: o primeiro aparelho (uid, anônimo ou Google) que grava fica dono.
-    // A chave vem de chaveDoNome (src/ranking/nome.ts). Ninguém edita nem apaga.
+    // A chave vem de chaveDoNome (src/ranking/nome.ts). Ninguém edita; só o dono do jogo apaga (libera o nome).
     function chaveValida(c) {
       return c is string && c.matches('^[a-z0-9-]{1,40}$');
     }
 
     match /nomes/{chave} {
       allow read: if true;
+      allow delete: if ehDono();
       allow create: if request.auth != null
         && chaveValida(chave)
         && request.resource.data.keys().hasOnly(['uid', 'nome', 'criadoEm'])
@@ -79,10 +80,20 @@ service cloud.firestore {
         && request.resource.data.criadoEm == request.time;
     }
 
-    // Ranking público: qualquer um lê; grava só com nome reservado no próprio uid; ninguém edita nem apaga.
+    // Ranking público: qualquer um lê; grava só com nome reservado no próprio uid.
+    // Só o dono do jogo apaga, e edita só nome e pontos.
     // Docs antigos sem uid seguem legíveis. Tetos iguais aos de src/ranking/ranking.ts.
     match /ranking/{id} {
       allow read: if true;
+      allow delete: if ehDono();
+      allow update: if ehDono()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'pontos'])
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 1
+        && request.resource.data.nome.size() <= 20
+        && request.resource.data.pontos is int
+        && request.resource.data.pontos >= 0
+        && request.resource.data.pontos <= 10000000;
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])
         && request.resource.data.keys().hasAll(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])

@@ -131,12 +131,15 @@ describe('nomes', () => {
     await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1', { extra: 1 })))
     await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1', { criadoEm: new Date(0) })))
   })
-  it('sem update nem delete, nem do dono do nome', async () => {
+  it('sem update; delete só do dono do jogo', async () => {
     await reservarVani()
     await assertFails(updateDoc(doc(jogador(), 'nomes/vani'), { nome: 'Outra' }))
     await assertFails(setDoc(doc(jogador(), 'nomes/vani'), reserva('jog1')))
+    await assertFails(updateDoc(doc(dono(), 'nomes/vani'), { nome: 'Outra' }))
     await assertFails(deleteDoc(doc(jogador(), 'nomes/vani')))
-    await assertFails(deleteDoc(doc(dono(), 'nomes/vani')))
+    await assertFails(deleteDoc(doc(outro(), 'nomes/vani')))
+    await assertFails(deleteDoc(doc(naoVerificado(), 'nomes/vani')))
+    await assertSucceeds(deleteDoc(doc(dono(), 'nomes/vani')))
   })
 })
 
@@ -193,15 +196,38 @@ describe('ranking', () => {
     await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ dificuldade: 'insano' })))
     await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ criadoEm: new Date(0) })))
   })
-  it('sem update nem delete, nem do dono', async () => {
-    await reservarVani()
-    await env.withSecurityRulesDisabled(async ctx => {
-      await setDoc(doc(ctx.firestore(), 'ranking/r1'), { nome: 'Vani', pontos: 10, andar: 1, onda: 1, dificuldade: 'normal', uid: 'jog1', chave: 'vani' })
-    })
+  const gravarR1 = () => env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'ranking/r1'), { nome: 'Vani', pontos: 10, andar: 1, onda: 1, dificuldade: 'normal', uid: 'jog1', chave: 'vani' })
+  })
+  it('quem não é dono do jogo não edita nem apaga, nem o autor', async () => {
+    await gravarR1()
     await assertFails(updateDoc(doc(jogador(), 'ranking/r1'), { pontos: 999 }))
-    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 999 }))
+    await assertFails(updateDoc(doc(outro(), 'ranking/r1'), { pontos: 999 }))
+    await assertFails(updateDoc(doc(naoVerificado(), 'ranking/r1'), { pontos: 999 }))
     await assertFails(deleteDoc(doc(jogador(), 'ranking/r1')))
-    await assertFails(deleteDoc(doc(dono(), 'ranking/r1')))
+    await assertFails(deleteDoc(doc(outro(), 'ranking/r1')))
+    await assertFails(deleteDoc(doc(anonimo(), 'ranking/r1')))
+  })
+  it('dono do jogo edita nome e pontos', async () => {
+    await gravarR1()
+    await assertSucceeds(updateDoc(doc(dono(), 'ranking/r1'), { nome: 'Vani Nova', pontos: 999 }))
+    await assertSucceeds(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 0 }))
+    await assertSucceeds(updateDoc(doc(dono(), 'ranking/r1'), { nome: 'x'.repeat(20), pontos: 10_000_000 }))
+  })
+  it('dono do jogo não mexe em outro campo nem sai dos limites', async () => {
+    await gravarR1()
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { uid: 'dono' }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { andar: 5 }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 5, chave: 'outra' }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { nome: '' }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { nome: 'x'.repeat(21) }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: -1 }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 10_000_001 }))
+    await assertFails(updateDoc(doc(dono(), 'ranking/r1'), { pontos: 1.5 }))
+  })
+  it('dono do jogo apaga', async () => {
+    await gravarR1()
+    await assertSucceeds(deleteDoc(doc(dono(), 'ranking/r1')))
   })
 })
 

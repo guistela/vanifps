@@ -1,5 +1,6 @@
 import type { NivelDificuldade } from '../jogo/cacadaLogica'
 import { chaveDoNome, limparNome } from './nome'
+import { LIMITE_ADMIN, type LinhaAdmin, type RankingAdmin } from './admin'
 
 export interface EntradaRanking { nome: string; pontos: number; andar: number; onda: number; dificuldade: NivelDificuldade }
 export interface LinhaRanking extends EntradaRanking { id: string }
@@ -47,25 +48,47 @@ export function entradaParaSalvar(e: EntradaRanking): EntradaRanking | null {
 export function criarRankingMemoria(
   iniciais: readonly EntradaRanking[],
   { uid = 'eu', nomes = {} }: { uid?: string; nomes?: Record<string, string> } = {},
-): Ranking {
+): Ranking & { admin: RankingAdmin } {
   let seq = 0
-  const linhas: LinhaRanking[] = iniciais.map(e => ({ ...e, id: `m${++seq}` }))
-  const donos = new Map(Object.entries(nomes))
+  const agora = () => new Date()
+  let linhas: LinhaAdmin[] = iniciais.map(e => ({ ...e, id: `m${++seq}`, criadoEm: agora() }))
+  const nomeDe = (chave: string) => iniciais.find(e => chaveDoNome(e.nome) === chave)?.nome ?? chave
+  const donos = new Map(Object.entries(nomes).map(([chave, u]) => [chave, { uid: u, nome: nomeDe(chave), criadoEm: agora() }]))
   const dono = (nome: string) => {
     const chave = chaveDoNome(nome)
-    return chave ? donos.get(chave) ?? null : null
+    return chave ? donos.get(chave)?.uid ?? null : null
   }
+  const ordenadas = () => [...linhas].sort((a, b) => b.pontos - a.pontos)
   return {
-    top: async () => [...linhas].sort((a, b) => b.pontos - a.pontos).slice(0, TOP_RANKING),
+    top: async () => ordenadas().slice(0, TOP_RANKING).map(({ criadoEm: _, ...l }) => l),
     donoDoNome: async nome => situacaoDoNome(dono(nome), uid),
     salvar: async e => {
       const chave = chaveDoNome(e.nome)
       if (!chave) throw new Error('Nome sem letra nem número.')
       if (situacaoDoNome(dono(e.nome), uid) === 'outro') return { tipo: 'nomeComDono' }
-      donos.set(chave, uid)
+      if (!donos.has(chave)) donos.set(chave, { uid, nome: e.nome, criadoEm: agora() })
       const acima = linhas.filter(l => l.pontos > e.pontos).length
-      linhas.push({ ...e, id: `m${++seq}` })
+      linhas.push({ ...e, id: `m${++seq}`, criadoEm: agora() })
       return { tipo: 'salvo', posicao: acima + 1 }
+    },
+    admin: {
+      listar: async () => {
+        const todas = ordenadas()
+        return { linhas: todas.slice(0, LIMITE_ADMIN), mais: todas.length > LIMITE_ADMIN }
+      },
+      editar: async (id, { nome, pontos }) => {
+        linhas = linhas.map(l => (l.id === id ? { ...l, nome, pontos } : l))
+      },
+      apagar: async id => { linhas = linhas.filter(l => l.id !== id) },
+      zerar: async (liberarNomes, progresso) => {
+        const total = linhas.length
+        linhas = []
+        progresso(total, total)
+        if (liberarNomes) donos.clear()
+      },
+      nomes: async () => [...donos].map(([chave, d]) => ({ chave, nome: d.nome, criadoEm: d.criadoEm }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+      liberarNome: async chave => { donos.delete(chave) },
     },
   }
 }

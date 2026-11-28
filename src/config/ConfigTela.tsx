@@ -14,9 +14,11 @@ import { midiaDemo, modoDemo, monstrosDemo } from '../demo'
 import { OWNER_EMAIL } from './dono'
 import ConfigBiblioteca from './ConfigBiblioteca'
 import ConfigMonstros from './ConfigMonstros'
+import ConfigRanking from './ConfigRanking'
+import { rankingAdmin } from '../ranking/fonte'
 import { COR, botao, cartao, type Acoes } from './ui'
 
-type Aba = 'monstros' | 'biblioteca'
+type Aba = 'monstros' | 'biblioteca' | 'ranking'
 
 /** Chamado quando a mídia muda: o jogo recarrega na volta. */
 export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) => void }) {
@@ -187,16 +189,20 @@ export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) =>
           </div>
         ) : (
           <>
-            <div role="tablist" aria-label="Seções" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, padding: 4, background: COR.cartao, border: `1px solid ${COR.linha}`, borderRadius: 12 }}>
-              {([['monstros', 'Monstros'], ['biblioteca', 'Biblioteca']] as const).map(([id, rotulo]) => (
+            <div role="tablist" aria-label="Seções" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, padding: 4, background: COR.cartao, border: `1px solid ${COR.linha}`, borderRadius: 12 }}>
+              {([['monstros', 'Monstros'], ['biblioteca', 'Biblioteca'], ['ranking', 'Ranking']] as const).map(([id, rotulo]) => (
                 <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)}
-                  style={{ ...botao, justifyContent: 'center', border: 'none', background: aba === id ? '#2a2a2a' : 'transparent', color: aba === id ? COR.texto : COR.apagado }}>
+                  style={{ ...botao, justifyContent: 'center', padding: '10px 6px', border: 'none', background: aba === id ? '#2a2a2a' : 'transparent', color: aba === id ? COR.texto : COR.apagado }}>
                   {rotulo}
                 </button>
               ))}
             </div>
 
-            {aba === 'monstros' ? <ConfigMonstros acoes={acoes} /> : <ConfigBiblioteca acoes={acoes} />}
+            {aba === 'monstros' && <ConfigMonstros acoes={acoes} />}
+            {aba === 'biblioteca' && <ConfigBiblioteca acoes={acoes} />}
+            {aba === 'ranking' && (rankingAdmin
+              ? <ConfigRanking admin={rankingAdmin} avisar={avisar} />
+              : <div style={cartao}>Ranking indisponível.</div>)}
 
             {usuario && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: COR.apagado }}>
