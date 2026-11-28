@@ -14,7 +14,8 @@ function lerNome(): string {
 
 type Carga = { tipo: 'carregando' } | { tipo: 'erro' } | { tipo: 'ok'; linhas: LinhaRanking[] }
 
-export function RankingCard() {
+/** `destaque`: versão maior da página inicial. */
+export function RankingCard({ destaque = false, titulo = '🌎 RANKING' }: { destaque?: boolean; titulo?: string } = {}) {
   const [carga, setCarga] = useState<Carga>({ tipo: 'carregando' })
   useEffect(() => {
     if (!ranking) return
@@ -28,18 +29,22 @@ export function RankingCard() {
 
   if (!ranking) return <div style={{ fontSize: 12, color: COR.muted }}>Ranking indisponível.</div>
   return (
-    <section aria-label="Ranking" style={{ background: COR.surface, border: `1px solid ${COR.line}`, borderRadius: 12, padding: 14 }}>
-      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>🌎 RANKING</div>
+    <section aria-label="Ranking" style={{
+      background: COR.surface, borderRadius: destaque ? 16 : 12, padding: destaque ? 18 : 14,
+      border: `1px solid ${destaque ? `${COR.ouro}55` : COR.line}`,
+      boxShadow: destaque ? `0 0 0 1px ${COR.ouro}14, 0 10px 40px ${COR.ouro}14` : undefined,
+    }}>
+      <div style={{ fontSize: destaque ? 18 : 13, fontWeight: 800, marginBottom: destaque ? 12 : 8, color: destaque ? COR.ouro : undefined }}>{titulo}</div>
       {carga.tipo === 'carregando' && <div style={{ fontSize: 12, color: COR.muted }}>Carregando…</div>}
       {carga.tipo === 'erro' && <div style={{ fontSize: 12, color: COR.muted }}>Ranking indisponível.</div>}
       {carga.tipo === 'ok' && carga.linhas.length === 0 && (
         <div style={{ fontSize: 12, color: COR.muted }}>Ninguém no ranking ainda.</div>
       )}
       {carga.tipo === 'ok' && carga.linhas.length > 0 && (
-        <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}>
+        <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: destaque ? 10 : 6 }}>
           {carga.linhas.map((l, k) => (
-            <li key={l.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 8, alignItems: 'baseline', fontSize: 13 }}>
-              <span style={{ fontWeight: 800, color: k === 0 ? COR.ouro : COR.muted, textAlign: 'right' }}>{k + 1}º</span>
+            <li key={l.id} style={{ display: 'grid', gridTemplateColumns: `${destaque ? 32 : 24}px minmax(0, 1fr) auto`, gap: 8, alignItems: 'baseline', fontSize: destaque ? 15 : 13 }}>
+              <span style={{ fontWeight: 800, color: k === 0 ? COR.ouro : COR.muted, textAlign: 'right' }}>{destaque && k < 3 ? ['🥇', '🥈', '🥉'][k] : `${k + 1}º`}</span>
               <span style={{ minWidth: 0 }}>
                 <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700 }}>{l.nome}</span>
                 <span style={{ fontSize: 11, color: COR.muted }}>Andar {l.andar}</span>

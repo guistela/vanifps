@@ -11,7 +11,7 @@ import { fotoDoInimigo } from './fotosInimigo'
 import { quemFala } from './falas'
 import { criarVozes } from './vozes'
 import { DIST_SOM_VIVO, escolherSonsVivos, midiaDoMonstro, somDeMonstroLiberado, somVivoDevido, type MidiaMonstro } from './somMonstro'
-import { RankingCard, SalvarNoRanking } from '../ranking/RankingUI'
+import { SalvarNoRanking } from '../ranking/RankingUI'
 import { modoDemo } from '../demo'
 import type { FotoMidia, Midia } from '../midia/tipos'
 import type { ConfigsMonstros } from '../midia/monstros'
@@ -380,10 +380,11 @@ function BarraVida({ vida, max, largura }: { vida: number; max: number; largura:
   )
 }
 
-export default function CacadaGame({ midia, monstros, onConfig }: {
+export default function CacadaGame({ midia, monstros, onConfig, onInicio }: {
   midia: Midia
   monstros: ConfigsMonstros
   onConfig: () => void
+  onInicio: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const estadoRef = useRef<Estado | null>(null)
@@ -1042,7 +1043,6 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
           <VolumeMusica valor={volume} onChange={mudarVolume} />
           {midia.audios.length > 0 && <FalasMonstros ligadas={falas} onChange={mudarFalas} />}
           {midia.audios.length > 0 && falas && <VolumeVozes valor={volumeVozes} onChange={mudarVolumeVozes} />}
-          <RankingCard />
           {podeTelaCheia && (
             <button type="button" onClick={() => { telaCheia(); iniciar() }} style={{ ...botao('#ef4444'), width: '100%' }}>
               {toque ? 'Jogar deitado (tela cheia)' : 'Jogar em tela cheia'}
@@ -1050,6 +1050,9 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
           )}
           <button type="button" onClick={iniciar} style={{ ...botao(podeTelaCheia ? MG.accent : '#ef4444'), width: '100%' }}>
             {!podeTelaCheia ? 'Começar' : toque ? 'Jogar em pé' : 'Jogar na janela'}
+          </button>
+          <button type="button" onClick={onInicio} style={{ ...botao(MG.muted), width: '100%' }}>
+            Início
           </button>
           <p style={{ margin: 0, fontSize: 12, color: MG.muted, lineHeight: 1.5 }}>
             {toque && !podeTelaCheia ? 'No iPhone, desligue o bloqueio de rotação e deite o celular. ' : ''}Polegar esquerdo: mova-se para qualquer lado. Polegar direito: arraste para mirar para os lados, para cima e para baixo, e toque para atirar. Os voadores ficam no alto e os pequenos correm rente ao chão. No PC, clique na tela para mirar com o mouse: WASD anda, o botão esquerdo atira, a rodinha troca a arma e Esc pausa. Sem mouse, use as setas ← →, R/F para olhar para cima e para baixo, e Espaço para atirar. Teclas 1 a 4 ou Q/E trocam a arma.
