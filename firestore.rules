@@ -50,7 +50,7 @@ service cloud.firestore {
       allow delete: if ehDono();
       allow create, update: if ehDono()
         && tipo in ['galinha', 'galo', 'pintinho', 'peru', 'cuspidor', 'ovo', 'urubu', 'rato',
-                    'galoGigante', 'galinhaMae', 'peruBlindado', 'chefe']
+                    'galoGigante', 'velhinha', 'galinhaMae', 'peruBlindado', 'chefe']
         && request.resource.data.keys().hasOnly(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'atualizadoEm'])
         && request.resource.data.keys().hasAll(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'atualizadoEm'])
         && idMidia(request.resource.data.fotoId)

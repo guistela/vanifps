@@ -3,7 +3,7 @@
 
 export type NivelDificuldade = 'facil' | 'normal' | 'dificil'
 export type TipoComum = 'galinha' | 'galo' | 'pintinho' | 'peru' | 'cuspidor' | 'ovo' | 'urubu' | 'rato'
-export type TipoChefe = 'galoGigante' | 'galinhaMae' | 'peruBlindado'
+export type TipoChefe = 'galoGigante' | 'velhinha' | 'galinhaMae' | 'peruBlindado'
 /** `'chefe'` é o chefe antigo: mantido por compatibilidade, age como `galoGigante`. `montarOnda` não gera mais. */
 export type TipoInimigo = TipoComum | TipoChefe | 'chefe'
 
@@ -57,13 +57,14 @@ export const STATS_INIMIGO: Record<TipoInimigo, StatsInimigo> = {
   urubu: { nome: 'Urubu', vida: 2, vel: 1.5, dano: 1, pontos: 300, escala: 0.9, altura: 0.4, voo: 1.05 },
   rato: { nome: 'Rato', vida: 1, vel: 2.2, dano: 0.6, pontos: 150, escala: 0.6, altura: 0.2 },
   galoGigante: { nome: 'Galo Gigante', vida: 14, vel: 0.7, dano: 2.5, pontos: 1500, escala: 1.6 },
+  velhinha: { nome: 'Velhinha Corcunda', vida: 16, vel: 0.5, dano: 2.2, pontos: 1800, escala: 1.5, altura: 0.9 },
   galinhaMae: { nome: 'Galinha Mãe', vida: 18, vel: 0.55, dano: 2, pontos: 2000, escala: 1.7 },
   peruBlindado: { nome: 'Peru Blindado', vida: 30, vel: 0.45, dano: 3, pontos: 2500, escala: 1.6 },
   chefe: { nome: 'Galo Gigante', vida: 14, vel: 0.7, dano: 2.5, pontos: 1500, escala: 1.6 },
 }
 
-/** Ordem de rodízio dos chefes, um por andar. */
-export const CHEFES: readonly TipoChefe[] = ['galoGigante', 'galinhaMae', 'peruBlindado']
+/** Ordem de rodízio dos chefes, um por andar. A velhinha fecha o 2º andar. */
+export const CHEFES: readonly TipoChefe[] = ['galoGigante', 'velhinha', 'galinhaMae', 'peruBlindado']
 
 export const PITCH_MAX = 0.5
 const TOLERANCIA_VERTICAL = 0.12
@@ -303,6 +304,8 @@ const RAIO_INIMIGO = 0.3
 /** Meia largura do alvo para a mira — generosa: no celular não há mira fina. */
 const RAIO_ALVO = 0.4
 const ALCANCE_ATAQUE = 0.6
+/** Velhinha: a bengala alcança mais longe que a bicada. */
+const ALCANCE_BENGALA = 1.15
 const DIST_MIN_NASCER = 4
 const MAX_INIMIGOS = 16
 
@@ -523,7 +526,8 @@ export function moverInimigos(
       }
     }
 
-    if (dist <= ALCANCE_ATAQUE && visivel && altitude(i) <= ALT_BICADA) {
+    const alcance = i.tipo === 'velhinha' ? ALCANCE_BENGALA : ALCANCE_ATAQUE
+    if (dist <= alcance && visivel && altitude(i) <= ALT_BICADA) {
       if (agora < i.proximoAtaqueEm) prox.push({ ...i, ang })
       else {
         dano += Math.round(cfg.danoInimigo * stats.dano)

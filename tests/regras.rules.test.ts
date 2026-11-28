@@ -80,6 +80,7 @@ describe('monstros', () => {
     await assertSucceeds(setDoc(doc(dono(), 'monstros/galo'), monstro()))
     await assertSucceeds(setDoc(doc(dono(), 'monstros/galo'), monstro({ fotoId: null, intervaloSeg: 3 })))
     await assertSucceeds(setDoc(doc(dono(), 'monstros/peruBlindado'), monstro()))
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/velhinha'), monstro()))
     await assertSucceeds(deleteDoc(doc(dono(), 'monstros/galo')))
   })
   it('recusa quem não é dono', async () => {

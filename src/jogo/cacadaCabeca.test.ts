@@ -28,3 +28,14 @@ describe('projetarCabeca', () => {
     expect(rato.y).toBeGreaterThan(galinha.y)
   })
 })
+
+describe('projetarCabeca da velhinha', () => {
+  it('cabeça para a frente e baixa: mais perto do jogador que o corpo e abaixo do alto do corpo', () => {
+    const c = projetarCabeca(bicho('velhinha', 5), jogador, L, A, F, H, 0)!
+    expect(c.z).toBeLessThan(4 - 0.15)
+    expect(c.raio).toBeGreaterThan(3)
+    // Topo do corpo de pé seria 0.93 × escala; a cabeça fica bem abaixo.
+    const alturaCabeca = 0.5 - (c.y - H) * c.z / A
+    expect(alturaCabeca).toBeLessThan(0.93 * 1.5)
+  })
+})

@@ -551,3 +551,31 @@ describe('bônus do celular', () => {
     expect(Number.isInteger(bonusOnda(3, cfg))).toBe(true)
   })
 })
+
+describe('velhinha corcunda', () => {
+  const cfg = DIFICULDADES.normal
+
+  it('é chefe e aparece no 2º andar; os outros chefes seguem nos andares seguintes', () => {
+    expect(ehChefe('velhinha')).toBe(true)
+    expect(faseDaOnda(4).tipoChefe).toBe('galoGigante')
+    expect(faseDaOnda(8).tipoChefe).toBe('velhinha')
+    const depois = [12, 16].map(o => faseDaOnda(o).tipoChefe)
+    expect(depois).toEqual(['galinhaMae', 'peruBlindado'])
+    expect(STATS_INIMIGO.velhinha.nome).toBe('Velhinha Corcunda')
+  })
+
+  it('anda devagar, mas bate de bengala de mais longe que a bicada', () => {
+    expect(STATS_INIMIGO.velhinha.vel).toBeLessThan(STATS_INIMIGO.galinha.vel)
+    const j = jogadorEm(1.5, 1.5)
+    const velha = moverInimigos([inimigo('velhinha', 1, 2.5, 1.5)], j, cfg, 0.016, 1000)
+    expect(velha.dano).toBeGreaterThan(0)
+    expect(velha.inimigos[0].ultimoAtaqueEm).toBe(1000)
+    const galinhaLonge = moverInimigos([galinha(1, 2.5, 1.5)], j, cfg, 0.016, 1000)
+    expect(galinhaLonge.dano).toBe(0)
+  })
+
+  it('não bate de bengala de muito longe', () => {
+    const r = moverInimigos([inimigo('velhinha', 1, 4, 1.5)], jogadorEm(1.5, 1.5), cfg, 0.016, 1000)
+    expect(r.dano).toBe(0)
+  })
+})

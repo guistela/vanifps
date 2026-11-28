@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { Eye, Heart, Maximize, Pause, Play, RotateCw, Settings } from 'lucide-react'
 import { createSfx, type ArcadeSfx } from './arcadeSfx'
-import { desenharInimigo, projetarCabeca } from './cacadaModelo'
+import { desenharInimigo, desenharQueda, projetarCabeca, type QuedaVelhinha } from './cacadaModelo'
+import { quedaAtiva, rumoDaQueda } from './cacadaQueda'
 import { ARMAS, ORDEM_ARMAS, cheia, coletar, criarArsenal, gastar, podeUsar, proximaArma, trocar, type Arma, type Arsenal } from './cacadaArsenal'
 import { desenharArmaNaMao } from './cacadaArmasVisual'
 import { olharComMouse } from './cacadaMouse'
@@ -150,6 +151,8 @@ interface Estado {
   /** Respingos na borda da tela (headshot fatal de perto). */
   respingos: { x: number; y: number; r: number }[]
   respingoAte: number
+  /** Velhinhas mortas rolando a escadinha: só enfeite, já saíram de `inimigos`. */
+  quedas: QuedaVelhinha[]
 }
 
 interface Recorde { score: number; onda: number; andar: number; nivel: NivelDificuldade }
@@ -235,6 +238,7 @@ function novoEstado(nivel: NivelDificuldade): Estado {
     popup: null,
     respingos: [],
     respingoAte: 0,
+    quedas: [],
   }
 }
 
@@ -421,7 +425,7 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
     ...e.projeteis.map(p => ({ x: p.x, y: p.y, emoji: '🥚', escala: 0.18, elevacao: 0.42, flutua: false })),
     ...e.explosoes.filter(x => x.ate > agora).map(x => ({ x: x.x, y: x.y, emoji: '💥', escala: 1.2 * (0.6 + (x.ate - agora) / 700), elevacao: 0, flutua: false })),
   ]
-  const objetos = [...e.inimigos, ...sprites]
+  const objetos = [...e.inimigos, ...e.quedas, ...sprites]
     .map(obj => {
       const ang = difAngulo(Math.atan2(obj.y - j.y, obj.x - j.x), j.ang)
       const perp = Math.hypot(obj.x - j.x, obj.y - j.y) * Math.cos(ang)
@@ -431,6 +435,10 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
     .sort((a, b) => b.perp - a.perp)
 
   for (const { obj, ang, perp } of objetos) {
+    if ('inicio' in obj) {
+      desenharQueda(ctx, obj, j, agora, RW, TH, t.focal, zbuf, horiz, t.escalaV)
+      continue
+    }
     if ('vida' in obj) {
       const atingido = intensidadeAcerto(e.acertos.get(obj.id), agora)
       const idFoto = fotos.porTipo.get(obj.tipo) ?? fotoDoInimigo(obj.id, obj.tipo, fotos.lista)
@@ -819,6 +827,8 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
     e.inimigos = e.inimigos.filter(i => i.id !== alvo.id)
     e.acertos.delete(alvo.id)
     e.ultimoSomVivo.delete(alvo.id)
+    // Velhinha não some: rola a escadinha. O som de morte abaixo toca no começo da cena.
+    if (alvo.tipo === 'velhinha') e.quedas.push({ x: alvo.x, y: alvo.y, ang: rumoDaQueda(alvo, e.jogador, mapa), inicio: e.tempo })
     const somMorte = monstrosRef.current.get(alvo.tipo)?.somMorte
     if (somMorte && somMonstroLiberado() && sonsRef.current.mortes < MAX_SONS_MORTE) {
       const ang = difAngulo(Math.atan2(alvo.y - e.jogador.y, alvo.x - e.jogador.x), e.jogador.ang)
@@ -925,6 +935,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
       const tl = telaRef.current
       e.sangue = atualizarSangue(e.sangue, dt)
       if (e.olhos.length) e.olhos = e.olhos.filter(o => agora - o.inicio < VOO_OLHO_MS)
+      if (e.quedas.length) e.quedas = e.quedas.filter(q => quedaAtiva(q.inicio, agora))
 
       // Caiu: tudo congela até a contagem acabar. A pausa congela a contagem junto (tempo de jogo).
       if (e.voltaEm !== null) {
@@ -1089,6 +1100,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
             e.jogador = { ...e.jogador, x: INICIO.x, y: INICIO.y, ang: INICIO.ang }
             e.itens = []
             e.projeteis = []
+            e.quedas = []
             e.celulaJogador = -1
           }
           e.inimigos = montarOnda(e.onda, cfg, e.jogador, e.semente, e.arena.mapa)
@@ -1139,8 +1151,12 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
       const e = estadoRef.current
       // Só no ?demo=1 (dev): K encerra a partida com pontos, para testar o fim de jogo.
       if (modoDemo && k === 'k' && e) { e.score = Math.max(e.score, 1234); e.jogador = { ...e.jogador, vida: 0 }; return }
-      // Só no demo: B põe um chefe e N uma galinha na frente, para testar barra, sangue e headshot.
-      if (modoDemo && (k === 'b' || k === 'n') && e) { botarNaFrente(e, k === 'b' ? 'peruBlindado' : 'galinha'); e.arsenal = coletar(e.arsenal, 'pulso'); return }
+      // Só no demo: B põe um chefe, V a velhinha e N uma galinha na frente, para testar barra, sangue e headshot.
+      if (modoDemo && (k === 'b' || k === 'n' || k === 'v') && e) {
+        botarNaFrente(e, k === 'b' ? 'peruBlindado' : k === 'v' ? 'velhinha' : 'galinha')
+        e.arsenal = coletar(e.arsenal, 'pulso')
+        return
+      }
       if (k === 'g') { if (!ev.repeat) entradaRef.current.poder = true; return }
       const indice = Number(k) - 1
       if (e && ORDEM_ARMAS[indice]) { e.arsenal = trocar(e.arsenal, ORDEM_ARMAS[indice]); return }

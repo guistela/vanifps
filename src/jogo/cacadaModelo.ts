@@ -1,4 +1,5 @@
 import { STATS_INIMIGO, altitude, type Inimigo, type Jogador, type TipoInimigo } from './cacadaLogica'
+import { ALTURA_DEGRAU, BORDA_PATAMAR, DEGRAUS, FUNDO_PATAMAR, PROF_DEGRAU, poseDaQueda } from './cacadaQueda'
 
 type Ponto = [number, number, number]
 const CANTOS: Ponto[] = [
@@ -32,7 +33,7 @@ interface Paleta {
   semCrista?: boolean
 }
 
-export const PALETAS: Record<Exclude<TipoInimigo, 'ovo' | 'urubu' | 'rato'>, Paleta> = {
+export const PALETAS: Record<Exclude<TipoInimigo, 'ovo' | 'urubu' | 'rato' | 'velhinha'>, Paleta> = {
   galinha: { plumagem: '#eee1ba', asa: '#d9ab72', bico: '#ffb841', crista: '#ec473f', pernas: '#e5a449' },
   galo: { plumagem: '#c67334', asa: '#d9ab72', bico: '#ffb841', crista: '#ec473f', pernas: '#e5a449' },
   pintinho: { plumagem: '#ffd83a', asa: '#f2c21f', bico: '#ff8a1f', crista: '#ffd83a', pernas: '#ff8a1f', semCrista: true },
@@ -42,6 +43,180 @@ export const PALETAS: Record<Exclude<TipoInimigo, 'ovo' | 'urubu' | 'rato'>, Pal
   chefe: { plumagem: '#8d503a', asa: '#b56f48', bico: '#ffb841', crista: '#ff2d2d', pernas: '#e5a449', caudaGrande: true },
   galinhaMae: { plumagem: '#f6f1e6', asa: '#e3d6bd', bico: '#ffb841', crista: '#ec473f', pernas: '#e5a449', lenco: '#e85d9a', caudaGrande: true },
   peruBlindado: { plumagem: '#4a2f20', asa: '#6a4a32', cabeca: '#9fb7d6', bico: '#d8b46a', crista: '#d8343a', pernas: '#c9925a', leque: '#6b4a2e', barbela: '#d8343a', armadura: '#8b9299', caudaGrande: true },
+}
+
+type Transf = (p: Ponto) => Ponto
+type Face = { pontos: Ponto[]; z: number; cor: string; luz: number }
+type Bloco = (x: number, y: number, z: number, lx: number, ly: number, lz: number, cor: string, tf?: Transf) => void
+
+/** Gira no plano x-z em volta de `pivo` ([x, z]). Ângulo positivo leva o alto para a frente (+x). */
+function girarY(px: number, pz: number, ang: number): Transf {
+  const c = Math.cos(ang), s = Math.sin(ang)
+  return ([x, y, z]) => {
+    const dx = x - px, dz = z - pz
+    return [px + dx * c + dz * s, y, pz - dx * s + dz * c]
+  }
+}
+
+/** Monta blocos no espaço do modelo (x frente, y lado, z cima) e projeta na tela. */
+function criarBloco(
+  ox: number, oy: number, ang: number, escala: number, base: number, j: Jogador,
+  largura: number, focal: number, focalV: number, horizonte: number, faces: Face[],
+): Bloco {
+  const c = Math.cos(ang)
+  const s = Math.sin(ang)
+  const ca = Math.cos(j.ang)
+  const sa = Math.sin(j.ang)
+  return (x, y, z, lx, ly, lz, cor, tf) => {
+    const vertices = CANTOS.map(([a, b, d]): Ponto => {
+      let local: Ponto = [x + a * lx, y + b * ly, z + d * lz]
+      if (tf) local = tf(local)
+      const frente = local[0] * escala
+      const lado = local[1] * escala
+      const dx = ox - j.x + frente * c - lado * s
+      const dy = oy - j.y + frente * s + lado * c
+      const profundidade = dx * ca + dy * sa
+      const inv = 1 / Math.max(0.1, profundidade)
+      return [
+        largura / 2 + (dy * ca - dx * sa) * focal * inv,
+        horizonte + (0.5 - base - local[2] * escala) * focalV * inv,
+        profundidade,
+      ]
+    })
+    FACES.forEach((face, indice) => {
+      const pontos = face.map(v => vertices[v])
+      if (pontos.some(p => p[2] <= 0.1)) return
+      const [a, b, d] = pontos
+      if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) <= 0) return
+      faces.push({ pontos, z: pontos.reduce((soma, p) => soma + p[2], 0) / 4, cor, luz: LUZ[indice] })
+    })
+  }
+}
+
+const VELHINHA = {
+  pele: '#efc6a4', peleSombra: '#d9a27f', cabelo: '#dcdcdc', coque: '#f1f1f1', oculos: '#141414', lente: '#a9d8ff',
+  vestido: '#c24d7f', barra: '#7c2f55', flor: '#ffe066', florBranca: '#ffffff', xale: '#6f5f86', xaleEscuro: '#54476a',
+  meia: '#cdb79a', sapato: '#2b1d14', madeira: '#7a4a24', cabo: '#4f2e14',
+}
+/** Corcunda: tronco dobrado para a frente a partir do quadril. */
+const CURVA_TRONCO = 0.78
+const QUADRIL_Z = 0.33
+
+interface MovVelhinha { passo: number; ginga: number; balanco: number; golpe: number }
+
+function movVelhinha(i: Pick<Inimigo, 'passos' | 'ultimoAtaqueEm'>, agora: number): MovVelhinha {
+  const fase = (i.passos ?? 0) * 13
+  const tempoGolpe = (agora - (i.ultimoAtaqueEm ?? -Infinity)) / 380
+  return {
+    passo: Math.sin(fase),
+    ginga: Math.sin(fase * 0.5) * 0.022,
+    balanco: Math.abs(Math.sin(fase)) * 0.016,
+    golpe: tempoGolpe >= 0 && tempoGolpe < 1 ? Math.sin(tempoGolpe * Math.PI) : 0,
+  }
+}
+
+/** Centro da cabeça da velhinha no espaço do modelo: para a frente e baixa. */
+function cabecaVelhinha(m: MovVelhinha): Ponto {
+  return [0.215 + m.golpe * 0.03, m.ginga, 0.45 + m.balanco]
+}
+
+function montarVelhinha(bloco: Bloco, m: MovVelhinha, comBengala: boolean) {
+  const V = VELHINHA
+  const { passo, ginga, balanco, golpe } = m
+  for (const lado of [-1, 1]) {
+    const px = passo * lado * 0.05
+    const ergue = Math.max(0, passo * lado) * 0.025
+    bloco(px + 0.015, lado * 0.055, 0.02 + ergue, 0.045, 0.03, 0.02, V.sapato)
+    bloco(px, lado * 0.055, 0.11 + ergue, 0.016, 0.016, 0.07, V.meia)
+  }
+  const z = (v: number) => v + balanco
+  // Saia: barra escura embaixo, vestido florido em cima.
+  bloco(0, ginga, z(0.2), 0.12, 0.11, 0.05, V.barra)
+  bloco(0, ginga, z(0.29), 0.11, 0.1, 0.05, V.vestido)
+  for (const [fx, fy, fz, cor] of [
+    [0.112, 0.05, 0.28, V.flor], [0.112, -0.045, 0.31, V.florBranca], [0.122, 0.0, 0.215, V.florBranca],
+    [0.122, -0.06, 0.19, V.flor], [0.03, 0.105, 0.27, V.flor], [-0.04, -0.105, 0.3, V.flor], [-0.05, 0.115, 0.2, V.florBranca],
+  ] as const) bloco(fx, fy + ginga, z(fz), 0.014, 0.014, 0.014, cor)
+  // Tronco dobrado, com a corcunda nas costas e o xale por cima.
+  const tronco = girarY(0, z(QUADRIL_Z), CURVA_TRONCO + passo * 0.04 + golpe * 0.12)
+  bloco(0, ginga, z(0.43), 0.09, 0.095, 0.1, V.vestido, tronco)
+  bloco(0.092, ginga + 0.03, z(0.4), 0.008, 0.014, 0.014, V.flor, tronco)
+  bloco(0.092, ginga - 0.04, z(0.46), 0.008, 0.014, 0.014, V.florBranca, tronco)
+  bloco(-0.075, ginga, z(0.49), 0.07, 0.088, 0.08, V.xale, tronco)
+  bloco(-0.01, ginga, z(0.515), 0.1, 0.115, 0.04, V.xale, tronco)
+  bloco(-0.115, ginga, z(0.43), 0.02, 0.09, 0.07, V.xaleEscuro, tronco)
+  for (const lado of [-1, 1]) bloco(0.075, ginga + lado * 0.07, z(0.44), 0.02, 0.025, 0.075, V.xaleEscuro, tronco)
+  // Cabeça para a frente e baixa: pescoço curto, coque, óculos.
+  const [hx, hy, hz] = cabecaVelhinha(m)
+  bloco(hx - 0.06, hy, hz - 0.01, 0.03, 0.035, 0.03, V.peleSombra)
+  bloco(hx, hy, hz, 0.065, 0.06, 0.065, V.pele)
+  bloco(hx - 0.01, hy, hz + 0.06, 0.066, 0.066, 0.022, V.cabelo)
+  bloco(hx - 0.055, hy, hz + 0.01, 0.022, 0.066, 0.06, V.cabelo)
+  bloco(hx - 0.07, hy, hz + 0.1, 0.035, 0.035, 0.035, V.coque)
+  bloco(hx + 0.07, hy, hz - 0.012, 0.012, 0.01, 0.014, V.peleSombra)
+  bloco(hx + 0.066, hy, hz - 0.042, 0.004, 0.022, 0.005, '#8a4a3a')
+  for (const lado of [-1, 1]) bloco(hx + 0.035, hy + lado * 0.063, hz + 0.03, 0.035, 0.008, 0.035, V.cabelo)
+  bloco(hx + 0.045, hy, hz + 0.058, 0.025, 0.066, 0.012, V.coque)
+  for (const lado of [-1, 1]) {
+    bloco(hx + 0.066, hy + lado * 0.029, hz + 0.012, 0.005, 0.024, 0.018, V.oculos)
+    bloco(hx + 0.071, hy + lado * 0.029, hz + 0.012, 0.003, 0.016, 0.011, V.lente)
+    bloco(hx + 0.02, hy + lado * 0.063, hz + 0.018, 0.045, 0.004, 0.004, V.oculos)
+  }
+  bloco(hx + 0.068, hy, hz + 0.016, 0.004, 0.008, 0.004, V.oculos)
+  // Braço esquerdo atrás, na cintura; o direito segura a bengala à frente.
+  bloco(-0.03, ginga - 0.11, z(0.38), 0.03, 0.028, 0.065, V.xale)
+  bloco(-0.03, ginga - 0.11, z(0.3), 0.022, 0.022, 0.022, V.pele)
+  const mao: [number, number, number] = [0.27 + passo * 0.02, 0.125, z(0.29) + golpe * 0.06]
+  bloco(0.15, 0.115 + ginga * 0.5, z(0.41), 0.045, 0.03, 0.045, V.xale)
+  bloco((0.15 + mao[0]) / 2 + 0.02, 0.12, (z(0.41) + mao[2]) / 2, 0.045, 0.028, 0.04, V.xale)
+  bloco(mao[0], mao[1], mao[2], 0.024, 0.024, 0.024, V.pele)
+  if (comBengala) {
+    // Bengala: balança com o passo e, no golpe, sobe para a frente.
+    const giro = girarY(mao[0], mao[2], -passo * 0.22 - golpe * 1.7)
+    bloco(mao[0] + 0.01, mao[1], mao[2] / 2, 0.012, 0.012, mao[2] / 2, V.madeira, giro)
+    bloco(mao[0] - 0.012, mao[1], mao[2] + 0.02, 0.032, 0.013, 0.013, V.cabo, giro)
+  }
+}
+
+function pintarFaces(ctx: CanvasRenderingContext2D, faces: Face[], largura: number, altura: number, zbuf: Float32Array, atingido: number) {
+  const alpha = ctx.globalAlpha
+  faces.sort((a, b) => b.z - a.z)
+  for (const { pontos, z, cor, luz } of faces) {
+    const inicio = Math.max(0, Math.floor(Math.min(...pontos.map(p => p[0]))))
+    const fim = Math.min(largura, Math.ceil(Math.max(...pontos.map(p => p[0]))))
+    if (inicio >= fim) continue
+    const faixas: [number, number][] = []
+    let faixa = inicio
+    for (let x = inicio; x <= fim; x++) {
+      if (x < fim && zbuf[x] > z) continue
+      if (x > faixa) faixas.push([faixa, x])
+      faixa = x + 1
+    }
+    if (faixas.length === 0) continue
+    const recortar = faixas.length !== 1 || faixas[0][0] !== inicio || faixas[0][1] !== fim
+    if (recortar) {
+      ctx.save()
+      ctx.beginPath()
+      for (const [x, limite] of faixas) ctx.rect(x, 0, limite - x, altura)
+      ctx.clip()
+    }
+    ctx.beginPath()
+    ctx.moveTo(pontos[0][0], pontos[0][1])
+    for (const [x, y] of pontos.slice(1)) ctx.lineTo(x, y)
+    ctx.closePath()
+    ctx.fillStyle = cor
+    ctx.fill()
+    ctx.fillStyle = '#000'
+    ctx.globalAlpha = alpha * (1 - luz * Math.max(0.45, 1 - z / 22))
+    ctx.fill()
+    if (atingido > 0) {
+      ctx.fillStyle = '#ff2020'
+      ctx.globalAlpha = alpha * 0.75 * atingido
+      ctx.fill()
+    }
+    if (recortar) ctx.restore()
+    else ctx.globalAlpha = alpha
+  }
 }
 
 export function desenharInimigo(
@@ -59,36 +234,12 @@ export function desenharInimigo(
   const fase = (i.passos ?? 0) * 16
   const passo = Math.sin(fase)
   const balanco = Math.abs(passo) * 0.045
-  const ang = i.ang ?? 0
-  const c = Math.cos(ang)
-  const s = Math.sin(ang)
-  const ca = Math.cos(j.ang)
-  const sa = Math.sin(j.ang)
-  const faces: { pontos: Ponto[]; z: number; cor: string; luz: number }[] = []
-  const bloco = (x: number, y: number, z: number, lx: number, ly: number, lz: number, cor: string) => {
-    const vertices = CANTOS.map(([a, b, d]): Ponto => {
-      const frente = (x + a * lx) * escala
-      const lado = (y + b * ly) * escala
-      const dx = i.x - j.x + frente * c - lado * s
-      const dy = i.y - j.y + frente * s + lado * c
-      const profundidade = dx * ca + dy * sa
-      const inv = 1 / Math.max(0.1, profundidade)
-      return [
-        largura / 2 + (dy * ca - dx * sa) * focal * inv,
-        horizonte + (0.5 - base - (z + d * lz) * escala) * focalV * inv,
-        profundidade,
-      ]
-    })
-    FACES.forEach((face, indice) => {
-      const pontos = face.map(v => vertices[v])
-      if (pontos.some(p => p[2] <= 0.1)) return
-      const [a, b, d] = pontos
-      if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) <= 0) return
-      faces.push({ pontos, z: pontos.reduce((soma, p) => soma + p[2], 0) / 4, cor, luz: LUZ[indice] })
-    })
-  }
+  const faces: Face[] = []
+  const bloco = criarBloco(i.x, i.y, i.ang ?? 0, escala, base, j, largura, focal, focalV, horizonte, faces)
 
-  if (i.tipo === 'ovo') {
+  if (i.tipo === 'velhinha') {
+    montarVelhinha(bloco, movVelhinha(i, agora), true)
+  } else if (i.tipo === 'ovo') {
     // Ovo choco: casca empilhada que rola (balança de lado) com pavio piscando.
     const rolar = Math.sin(fase * 0.5) * 0.06
     const pisca = Math.sin(agora / 90) > 0.2
@@ -166,44 +317,7 @@ export function desenharInimigo(
     }
   }
 
-  const alpha = ctx.globalAlpha
-  faces.sort((a, b) => b.z - a.z)
-  for (const { pontos, z, cor, luz } of faces) {
-    const inicio = Math.max(0, Math.floor(Math.min(...pontos.map(p => p[0]))))
-    const fim = Math.min(largura, Math.ceil(Math.max(...pontos.map(p => p[0]))))
-    if (inicio >= fim) continue
-    const faixas: [number, number][] = []
-    let faixa = inicio
-    for (let x = inicio; x <= fim; x++) {
-      if (x < fim && zbuf[x] > z) continue
-      if (x > faixa) faixas.push([faixa, x])
-      faixa = x + 1
-    }
-    if (faixas.length === 0) continue
-    const recortar = faixas.length !== 1 || faixas[0][0] !== inicio || faixas[0][1] !== fim
-    if (recortar) {
-      ctx.save()
-      ctx.beginPath()
-      for (const [x, limite] of faixas) ctx.rect(x, 0, limite - x, altura)
-      ctx.clip()
-    }
-    ctx.beginPath()
-    ctx.moveTo(pontos[0][0], pontos[0][1])
-    for (const [x, y] of pontos.slice(1)) ctx.lineTo(x, y)
-    ctx.closePath()
-    ctx.fillStyle = cor
-    ctx.fill()
-    ctx.fillStyle = '#000'
-    ctx.globalAlpha = alpha * (1 - luz * Math.max(0.45, 1 - z / 22))
-    ctx.fill()
-    if (atingido > 0) {
-      ctx.fillStyle = '#ff2020'
-      ctx.globalAlpha = alpha * 0.75 * atingido
-      ctx.fill()
-    }
-    if (recortar) ctx.restore()
-    else ctx.globalAlpha = alpha
-  }
+  pintarFaces(ctx, faces, largura, altura, zbuf, atingido)
 }
 
 export interface CabecaNaTela { x: number; y: number; z: number; raio: number }
@@ -221,7 +335,10 @@ export function projetarCabeca(
   const fase = (i.passos ?? 0) * 16
   const balanco = Math.abs(Math.sin(fase)) * 0.045
   let local: [number, number, number, number]
-  if (i.tipo === 'ovo') local = [0.1, Math.sin(fase * 0.5) * 0.06, 0.5, 0.2]
+  if (i.tipo === 'velhinha') {
+    const [hx, hy, hz] = cabecaVelhinha(movVelhinha(i, agora))
+    local = [hx, hy, hz, 0.095]
+  } else if (i.tipo === 'ovo') local = [0.1, Math.sin(fase * 0.5) * 0.06, 0.5, 0.2]
   else if (i.tipo === 'urubu') local = [0.4, 0, 0.33, 0.13]
   else if (i.tipo === 'rato') local = [0.38, 0, 0.17, 0.12]
   else {
@@ -247,4 +364,57 @@ export function projetarCabeca(
     z: profundidade,
     raio: r * escala * altura * inv,
   }
+}
+
+export interface QuedaVelhinha { x: number; y: number; ang: number; inicio: number }
+
+/**
+ * Cena da queda: escadinha que brota sob a velhinha, tropeço, bengala voando,
+ * rolada degrau por degrau, de bruços no pé da escada e some no fim.
+ */
+export function desenharQueda(
+  ctx: CanvasRenderingContext2D, q: QuedaVelhinha, j: Jogador, agora: number,
+  largura: number, altura: number, focal: number, zbuf: Float32Array, horizonte = altura / 2, focalV = altura,
+) {
+  const pose = poseDaQueda(agora - q.inicio)
+  if (pose.alpha <= 0) return
+  const faces: Face[] = []
+  const bloco = criarBloco(q.x, q.y, q.ang, STATS_INIMIGO.velhinha.escala, 0, j, largura, focal, focalV, horizonte, faces)
+
+  // Escada: patamar de pedra e degraus de madeira, com a quina escura.
+  const largEscada = 0.24
+  const alturaDe = (k: number) => ALTURA_DEGRAU * (DEGRAUS - k) * pose.escada
+  for (let k = 0; k < DEGRAUS; k++) {
+    const x0 = k === 0 ? FUNDO_PATAMAR : BORDA_PATAMAR + PROF_DEGRAU * (k - 1)
+    const x1 = k === 0 ? BORDA_PATAMAR : x0 + PROF_DEGRAU
+    const h = alturaDe(k)
+    if (h <= 0.002) continue
+    bloco((x0 + x1) / 2, 0, h / 2, (x1 - x0) / 2, largEscada, h / 2, k === 0 ? '#8d867b' : k === 1 ? '#8a5f39' : '#7a5232')
+    bloco(x1 - 0.012, 0, h - 0.006, 0.012, largEscada + 0.004, 0.008, '#4a3220')
+  }
+
+  const centro = 0.1 + 0.2 * Math.abs(Math.cos(pose.inclinacao))
+  const gira = girarY(0, QUADRIL_Z - 0.03, pose.inclinacao)
+  const sobe = pose.alturaDegrau + pose.pulo + centro - (QUADRIL_Z - 0.03)
+  const corpo: Transf = p => {
+    const [x, y, z] = gira(p)
+    return [x + pose.deslocamento, y, z + sobe]
+  }
+  const blocoCorpo: Bloco = (x, y, z, lx, ly, lz, cor, tf) =>
+    bloco(x, y, z, lx, ly, lz, cor, tf ? p => corpo(tf(p)) : corpo)
+  montarVelhinha(blocoCorpo, { passo: 0, ginga: 0, balanco: 0, golpe: 0 }, !pose.bengala.solta)
+
+  if (pose.bengala.solta) {
+    const { x, z, giro } = pose.bengala
+    const meia = 0.15
+    const cz = z + meia * Math.abs(Math.cos(giro)) + 0.012
+    const tf = girarY(x, cz, giro)
+    bloco(x, 0.18, cz, 0.012, 0.012, meia, VELHINHA.madeira, tf)
+    bloco(x - 0.02, 0.18, cz + meia, 0.032, 0.013, 0.013, VELHINHA.cabo, tf)
+  }
+
+  const alpha = ctx.globalAlpha
+  ctx.globalAlpha = alpha * pose.alpha
+  pintarFaces(ctx, faces, largura, altura, zbuf, 0)
+  ctx.globalAlpha = alpha
 }
