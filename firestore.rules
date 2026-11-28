@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// Mídia do jogo: leitura pública, escrita só do dono (e-mail verificado).
+// Tetos de tamanho iguais aos de src/midia/limites.ts, com folga.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ehDono() {
+      return request.auth != null
+        && request.auth.token.email == 'guilhermestela.guilherme@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /midia_fotos/{id} {
+      allow read: if true;
+      allow delete: if ehDono();
+      allow create: if ehDono()
+        && request.resource.data.keys().hasOnly(['dataUrl', 'tipo', 'criadoEm'])
+        && request.resource.data.keys().hasAll(['dataUrl', 'tipo', 'criadoEm'])
+        && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() < 100000
+        && request.resource.data.dataUrl.matches('^data:image/.*')
+        && request.resource.data.tipo in ['comum', 'chefe']
+        && request.resource.data.criadoEm == request.time;
+    }
+
+    match /midia_audios/{id} {
+      allow read: if true;
+      allow delete: if ehDono();
+      allow create: if ehDono()
+        && request.resource.data.keys().hasOnly(['dataUrl', 'nome', 'segundos', 'criadoEm'])
+        && request.resource.data.keys().hasAll(['dataUrl', 'nome', 'segundos', 'criadoEm'])
+        && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() < 1000000
+        && request.resource.data.dataUrl.matches('^data:audio/.*')
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() <= 80
+        && request.resource.data.segundos is number
+        && request.resource.data.segundos > 0
+        && request.resource.data.segundos <= 21
+        && request.resource.data.criadoEm == request.time;
+    }
+
+    match /{documento=**} {
+      allow read, write: if false;
+    }
+  }
+}
