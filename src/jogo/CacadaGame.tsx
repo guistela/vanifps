@@ -4,6 +4,7 @@ import { createSfx, type ArcadeSfx } from './arcadeSfx'
 import { desenharInimigo } from './cacadaModelo'
 import { ARMAS, ORDEM_ARMAS, cheia, coletar, criarArsenal, gastar, podeUsar, proximaArma, trocar, type Arma, type Arsenal } from './cacadaArsenal'
 import { desenharArmaNaMao } from './cacadaArmasVisual'
+import { olharComMouse } from './cacadaMouse'
 import { emojiSprite } from './arcadeSprites'
 import { desenharInimigoFoto, prepararFotos } from './fotoSprite'
 import { fotoDoInimigo } from './fotosInimigo'
@@ -767,6 +768,53 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
     }
   }, [])
 
+  // PC: o clique trava o ponteiro no canvas. Mouse mira, botão esquerdo atira, rodinha troca a arma.
+  // Esc solta o ponteiro e pausa, como nos jogos de tiro.
+  const [travado, setTravado] = useState(false)
+  const travarMouse = () => {
+    const c = canvasRef.current
+    if (!c || document.pointerLockElement === c || typeof c.requestPointerLock !== 'function') return
+    const r = c.requestPointerLock() as unknown as Promise<void> | undefined
+    r?.catch?.(() => undefined)
+  }
+  useEffect(() => {
+    if (etapa !== 'jogando') {
+      if (document.pointerLockElement) document.exitPointerLock()
+      return
+    }
+    const preso = () => document.pointerLockElement !== null && document.pointerLockElement === canvasRef.current
+    const mudou = () => {
+      setTravado(preso())
+      if (!preso() && etapaRef.current === 'jogando') mudarEtapa('pausado')
+    }
+    const mover = (ev: MouseEvent) => {
+      if (!preso()) return
+      const { giro, incl } = olharComMouse(ev.movementX, ev.movementY)
+      entradaRef.current.giro += giro
+      entradaRef.current.incl += incl
+    }
+    const apertar = (ev: MouseEvent) => { if (preso() && ev.button === 0) entradaRef.current.tiro = true }
+    const soltarBotao = (ev: MouseEvent) => { if (ev.button === 0) entradaRef.current.tiro = false }
+    const rodinha = (ev: WheelEvent) => {
+      const e = estadoRef.current
+      if (!preso() || !e || ev.deltaY === 0) return
+      ev.preventDefault()
+      e.arsenal = proximaArma(e.arsenal, ev.deltaY > 0 ? 1 : -1)
+    }
+    document.addEventListener('pointerlockchange', mudou)
+    document.addEventListener('mousemove', mover)
+    document.addEventListener('mousedown', apertar)
+    document.addEventListener('mouseup', soltarBotao)
+    document.addEventListener('wheel', rodinha, { passive: false })
+    return () => {
+      document.removeEventListener('pointerlockchange', mudou)
+      document.removeEventListener('mousemove', mover)
+      document.removeEventListener('mousedown', apertar)
+      document.removeEventListener('mouseup', soltarBotao)
+      document.removeEventListener('wheel', rodinha)
+    }
+  }, [etapa])
+
   // Cada controle mantém a posse do próprio ponteiro.
   const RAIO_MANCHE = 48
   const centroManche = useRef({ x: 0, y: 0 })
@@ -801,6 +849,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
 
   const eventosMover = {
     onPointerDown: (ev: ReactPointerEvent) => {
+      if (ev.pointerType === 'mouse') { travarMouse(); return }
       if (ponteiros.current.mover !== null) return
       ponteiros.current.mover = ev.pointerId
       centroManche.current = { x: ev.clientX, y: ev.clientY }
@@ -815,6 +864,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
   }
   const eventosMirar = {
     onPointerDown: (ev: ReactPointerEvent) => {
+      if (ev.pointerType === 'mouse') { travarMouse(); return }
       if (ponteiros.current.mirar !== null) return
       Object.assign(ponteiros.current, { mirar: ev.pointerId, x: ev.clientX, y: ev.clientY, inicioEm: ev.timeStamp, arrasto: 0 })
       ev.currentTarget.setPointerCapture(ev.pointerId)
@@ -977,7 +1027,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
             {podeTelaCheia ? 'Jogar em pé' : 'Começar'}
           </button>
           <p style={{ margin: 0, fontSize: 12, color: MG.muted, lineHeight: 1.5 }}>
-            {toque && !podeTelaCheia ? 'No iPhone, desligue o bloqueio de rotação e deite o celular. ' : ''}Polegar esquerdo: mova-se para qualquer lado. Polegar direito: arraste para mirar para os lados, para cima e para baixo, e toque para atirar. Os voadores ficam no alto e os pequenos correm rente ao chão. No teclado, use WASD, setas ← →, R/F para olhar para cima e para baixo, e Espaço para atirar. Teclas 1 a 4 ou Q/E trocam a arma.
+            {toque && !podeTelaCheia ? 'No iPhone, desligue o bloqueio de rotação e deite o celular. ' : ''}Polegar esquerdo: mova-se para qualquer lado. Polegar direito: arraste para mirar para os lados, para cima e para baixo, e toque para atirar. Os voadores ficam no alto e os pequenos correm rente ao chão. No PC, clique na tela para mirar com o mouse: WASD anda, o botão esquerdo atira, a rodinha troca a arma e Esc pausa. Sem mouse, use as setas ← →, R/F para olhar para cima e para baixo, e Espaço para atirar. Teclas 1 a 4 ou Q/E trocam a arma.
           </p>
           <RecordeLocal recorde={recorde} />
         </main>
@@ -989,6 +1039,7 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
             : { position: 'relative', width: '100%', maxWidth: 'min(600px, calc((100dvh - 200px) * 4 / 3))', marginTop: 'auto', marginBottom: etapa === 'jogando' ? 0 : 'auto', flexShrink: 0 }}>
             <canvas
               ref={canvasRef}
+              onPointerDown={(ev) => { if (ev.pointerType === 'mouse' && etapa === 'jogando') travarMouse() }}
               width={tela.rw}
               height={RH}
               style={deitado
@@ -1023,6 +1074,13 @@ export default function CacadaGame({ midia, monstros, onConfig }: {
                 {/* Resto da tela: arrastar mira, tap atira. */}
                 <div {...eventosMirar} aria-label="Mirar e atirar" style={{ position: 'absolute', left: '45%', right: 0, top: 56, bottom: 0, touchAction: 'none' }} />
               </>
+            )}
+
+            {!toque && etapa === 'jogando' && !travado && (
+              <div style={{
+                position: 'absolute', left: '50%', top: '30%', transform: 'translateX(-50%)', pointerEvents: 'none',
+                background: '#000a', color: '#fff', fontSize: 13, fontWeight: 700, padding: '6px 12px', borderRadius: 8,
+              }}>Clique na tela para mirar com o mouse</div>
             )}
 
             {/* HUD mínimo: vida e onda num canto, armas embaixo. Nada que tape a mira. */}
