@@ -5,6 +5,7 @@ import { desenharInimigo, projetarCabeca } from './cacadaModelo'
 import { ARMAS, ORDEM_ARMAS, cheia, coletar, criarArsenal, gastar, podeUsar, proximaArma, trocar, type Arma, type Arsenal } from './cacadaArsenal'
 import { desenharArmaNaMao } from './cacadaArmasVisual'
 import { olharComMouse } from './cacadaMouse'
+import { ajustarQualidade, escolherQualidade } from './cacadaQualidade'
 import { emojiSprite } from './arcadeSprites'
 import { desenharFotoNaCabeca, prepararFotos } from './fotoSprite'
 import { fotoDoInimigo } from './fotosInimigo'
@@ -263,11 +264,25 @@ const FOCAL = RW / (2 * TAN_MEIO_FOV)
 const ESCALA_V = RH * FOCAL / (RW / (2 * Math.tan(Math.PI / 6)))
 const RW_MAX = 640
 
-interface Tela { rw: number; meioFov: number; angulos: Float32Array; correcoes: Float32Array; zbuf: Float32Array }
+/**
+ * Resolução interna = base (rw × RH) vezes `q`. Focal e escala vertical crescem junto:
+ * a cena e a mira ficam iguais, só com mais pixels. HUD do canvas desenha em
+ * coordenadas da base sob `scale(q)`.
+ */
+interface Tela {
+  q: number; rw: number; rh: number; focal: number; escalaV: number
+  meioFov: number; angulos: Float32Array; correcoes: Float32Array; zbuf: Float32Array
+}
 
-function criarTela(rw: number): Tela {
-  const angulos = Float32Array.from({ length: rw }, (_, x) => Math.atan((x - rw / 2) / FOCAL))
-  return { rw, meioFov: Math.atan(rw / 2 / FOCAL), angulos, correcoes: angulos.map(a => Math.cos(a)), zbuf: new Float32Array(rw) }
+function criarTela(rwBase: number, q: number): Tela {
+  const rw = Math.round((rwBase * q) / 2) * 2
+  const rh = Math.round(RH * q)
+  const focal = FOCAL * q
+  const angulos = Float32Array.from({ length: rw }, (_, x) => Math.atan((x - rw / 2) / focal))
+  return {
+    q, rw, rh, focal, escalaV: ESCALA_V * q,
+    meioFov: Math.atan(rw / 2 / focal), angulos, correcoes: angulos.map(a => Math.cos(a)), zbuf: new Float32Array(rw),
+  }
 }
 
 /** Largura interna que acompanha a proporção da tela, em pares para a mira cair no pixel do meio. */
@@ -279,30 +294,31 @@ function larguraParaTela(w: number, h: number): number {
 interface FotosProntas { sprites: Map<string, HTMLCanvasElement>; lista: FotoMidia[]; porTipo: Map<TipoInimigo, string> }
 
 /** Olhar para cima desce o horizonte (y-shear): a mira fica sempre no meio. */
-function horizonteDe(j: Jogador): number {
-  return RH / 2 + (j.pitch ?? 0) * ESCALA_V
+function horizonteDe(j: Jogador, t: Tela): number {
+  return t.rh / 2 + (j.pitch ?? 0) * t.escalaV
 }
 
-/** Ponto do bicho na tela onde o sangue nasce: cabeça no headshot, meio do corpo no resto. */
-function pontoDoAcerto(i: Inimigo, j: Jogador, rw: number, agora: number, cabeca: boolean): { x: number; y: number; z: number } | null {
-  const horiz = horizonteDe(j)
+/** Ponto do bicho onde o sangue nasce, em coordenadas da base (÷ q): cabeça no headshot, meio do corpo no resto. */
+function pontoDoAcerto(i: Inimigo, j: Jogador, t: Tela, agora: number, cabeca: boolean): { x: number; y: number; z: number } | null {
+  const horiz = horizonteDe(j, t)
   if (cabeca) {
-    const c = projetarCabeca(i, j, rw, ESCALA_V, FOCAL, horiz, agora)
-    if (c) return { x: c.x, y: c.y, z: c.z }
+    const c = projetarCabeca(i, j, t.rw, t.escalaV, t.focal, horiz, agora)
+    if (c) return { x: c.x / t.q, y: c.y / t.q, z: c.z }
   }
   const ang = difAngulo(Math.atan2(i.y - j.y, i.x - j.x), j.ang)
   const perp = Math.hypot(i.x - j.x, i.y - j.y) * Math.cos(ang)
   if (perp <= 0.15) return null
   return {
-    x: rw / 2 + Math.tan(ang) * FOCAL,
-    y: horiz + (0.5 - altitude(i) - alturaCorpo(i.tipo) / 2) * ESCALA_V / perp,
+    x: (t.rw / 2 + Math.tan(ang) * t.focal) / t.q,
+    y: (horiz + (0.5 - altitude(i) - alturaCorpo(i.tipo) / 2) * t.escalaV / perp) / t.q,
     z: perp,
   }
 }
 
+/** Gotas em coordenadas da base: desenha sob scale(q) e consulta o z-buffer na coluna real. */
 function desenharSangue(ctx: CanvasRenderingContext2D, gotas: GotaSangue[], t: Tela) {
   for (const g of gotas) {
-    const col = Math.floor(g.x)
+    const col = Math.floor(g.x * t.q)
     if (col < 0 || col >= t.rw || g.y > RH || g.y < 0) continue
     if (t.zbuf[col] < g.z) continue
     const a = Math.min(1, (g.vida / g.vidaMax) * 1.6)
@@ -366,28 +382,29 @@ function desenharOlho(ctx: CanvasRenderingContext2D, o: OlhoVoando, agora: numbe
 
 function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andando: boolean, t: Tela, fotos: FotosProntas) {
   const RW = t.rw
+  const TH = t.rh
   const zbuf = t.zbuf
   const j = e.jogador
   const mapa = e.arena.mapa
 
   // Olhar para cima desce o horizonte (y-shear): a mira fica sempre no meio.
-  const horiz = horizonteDe(j)
+  const horiz = horizonteDe(j, t)
   if (e.arena.ceu) {
-    const ceu = ctx.createLinearGradient(0, horiz - RH, 0, horiz)
+    const ceu = ctx.createLinearGradient(0, horiz - TH, 0, horiz)
     ceu.addColorStop(0, '#16233f')
     ceu.addColorStop(1, e.arena.ceu)
     ctx.fillStyle = ceu
   } else ctx.fillStyle = e.arena.teto
   ctx.fillRect(0, 0, RW, Math.max(0, horiz))
   ctx.fillStyle = e.arena.piso
-  ctx.fillRect(0, horiz, RW, RH - horiz)
+  ctx.fillRect(0, horiz, RW, TH - horiz)
 
   for (let x = 0; x < RW; x++) {
     const angRaio = j.ang + t.angulos[x]
     const r = lancarRaio(j.x, j.y, angRaio, mapa)
     const perp = Math.max(0.05, r.dist * t.correcoes[x])
     zbuf[x] = perp
-    const h = ESCALA_V / perp
+    const h = t.escalaV / perp
     const base = COR_PAREDE[r.tipo] ?? COR_PAREDE[1]
     const posNaParede = r.lado === 0 ? j.y + r.dist * Math.sin(angRaio) : j.x + r.dist * Math.cos(angRaio)
     const frac = posNaParede - Math.floor(posNaParede)
@@ -418,17 +435,17 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
       const atingido = intensidadeAcerto(e.acertos.get(obj.id), agora)
       const idFoto = fotos.porTipo.get(obj.tipo) ?? fotoDoInimigo(obj.id, obj.tipo, fotos.lista)
       const sprite = idFoto ? fotos.sprites.get(idFoto) : undefined
-      desenharInimigo(ctx, obj, j, agora, RW, RH, FOCAL, zbuf, horiz, atingido, ESCALA_V)
-      const cabeca = sprite ? projetarCabeca(obj, j, RW, ESCALA_V, FOCAL, horiz, agora) : null
+      desenharInimigo(ctx, obj, j, agora, RW, TH, t.focal, zbuf, horiz, atingido, t.escalaV)
+      const cabeca = sprite ? projetarCabeca(obj, j, RW, t.escalaV, t.focal, horiz, agora) : null
       if (cabeca && sprite) desenharFotoNaCabeca(ctx, cabeca, RW, zbuf, atingido, sprite)
       continue
     }
-    const img = emojiSprite(obj.emoji, 32, obj.brilho)
+    const img = emojiSprite(obj.emoji, t.q >= 2 ? 64 : 32, obj.brilho)
     if (!img) continue
-    const alturaParede = ESCALA_V / perp
+    const alturaParede = t.escalaV / perp
     const tam = alturaParede * obj.escala
-    const cx = RW / 2 + Math.tan(ang) * FOCAL
-    const topo = horiz + alturaParede / 2 - tam - obj.elevacao * alturaParede + (obj.flutua ? Math.sin(agora / 200 + obj.x) * Math.min(4, tam / 8) : 0)
+    const cx = RW / 2 + Math.tan(ang) * t.focal
+    const topo = horiz + alturaParede / 2 - tam - obj.elevacao * alturaParede + (obj.flutua ? Math.sin(agora / 200 + obj.x) * Math.min(4 * t.q, tam / 8) : 0)
     const x0 = Math.max(0, Math.floor(cx - tam / 2))
     const x1 = Math.min(RW - 1, Math.ceil(cx + tam / 2))
     // Desenha em faixas contínuas visíveis (atrás da parede fica cortado pelo z-buffer).
@@ -445,6 +462,11 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
     }
   }
 
+  // Daqui para baixo: coordenadas da base (largura RW / q, altura RH). Tudo cresce com q.
+  ctx.save()
+  ctx.scale(t.q, t.q)
+  {
+  const RW = t.rw / t.q
   desenharSangue(ctx, e.sangue, t)
 
   // Mira: contorno escuro (lê no céu claro) e traço claro (lê na parede escura).
@@ -536,6 +558,8 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
     ctx.textAlign = 'center'
     ctx.fillText(e.aviso, RW / 2, RH / 2 - 30)
   }
+  }
+  ctx.restore()
 }
 
 /**
@@ -628,7 +652,14 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
   const [emTelaCheia, setEmTelaCheia] = useState(false)
   // PC em tela cheia usa o layout de tela inteira; o mouse trava o ponteiro em vez do manche.
   const deitado = (toque && janela.w > janela.h) || (!toque && emTelaCheia)
-  const tela = useMemo(() => criarTela(deitado ? larguraParaTela(janela.w, janela.h) : RW), [deitado, janela.w, janela.h])
+  // Altura do canvas na tela (css): tela inteira deitado; em pé, o mesmo limite do maxWidth do layout.
+  const alturaCss = deitado ? janela.h : Math.max(0, Math.min(janela.w, 600, ((janela.h - 200) * 4) / 3)) * 3 / 4
+  const qualidadeIdeal = escolherQualidade(deitado ? janela.w : alturaCss * 4 / 3, alturaCss, window.devicePixelRatio || 1)
+  // Teto do guarda de desempenho: só desce durante a partida; volta ao ideal na próxima.
+  const [tetoQualidade, setTetoQualidade] = useState(Infinity)
+  const qualidade = Math.min(qualidadeIdeal, tetoQualidade)
+  const larguraBase = deitado ? larguraParaTela(janela.w, janela.h) : RW
+  const tela = useMemo(() => criarTela(larguraBase, qualidade), [larguraBase, qualidade])
   const telaRef = useRef(tela)
   useEffect(() => { telaRef.current = tela }, [tela])
   useEffect(() => {
@@ -710,7 +741,11 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
   const iniciar = () => {
     try { localStorage.setItem(CHAVE_DIFICULDADE, nivel) } catch { /* sem storage */ }
     estadoRef.current = novoEstado(nivel)
+    // Só no demo: o teste de navegador lê o estado (vida dos bichos, mira).
+    if (modoDemo) (window as unknown as { __vaniEstado?: Estado }).__vaniEstado = estadoRef.current
     registradoRef.current = false
+    setTetoQualidade(Infinity)
+    dicaOlhoRef.current = false
     hudRef.current = null
     setNovoRecorde(false)
     sfx.start()
@@ -766,8 +801,8 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
     }
   }
 
-  const sangrar = (e: Estado, alvo: Inimigo, rw: number, agora: number, qtd: number, grande: boolean) => {
-    const p = pontoDoAcerto(alvo, e.jogador, rw, agora, grande)
+  const sangrar = (e: Estado, alvo: Inimigo, t: Tela, agora: number, qtd: number, grande: boolean) => {
+    const p = pontoDoAcerto(alvo, e.jogador, t, agora, grande)
     if (p) e.sangue = adicionarSangue(e.sangue, gerarSangue(p.x, p.y, p.z, qtd, grande, Math.random))
   }
 
@@ -811,7 +846,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
     sfx.arrancaOlho()
   }
 
-  const usarArrancaOlho = (e: Estado, agora: number, rw: number, cfg: ConfigDificuldade, mapa: number[][]) => {
+  const usarArrancaOlho = (e: Estado, agora: number, t: Tela, cfg: ConfigDificuldade, mapa: number[][]) => {
     if (!poderPronto(e.poderUsadoEm, agora)) return
     const id = alvoArrancaOlho(e.jogador, e.inimigos, mapa)
     const alvo = id === null ? undefined : e.inimigos.find(i => i.id === id)
@@ -820,12 +855,13 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
       return
     }
     e.poderUsadoEm = agora
-    const cabeca = projetarCabeca(alvo, e.jogador, rw, ESCALA_V, FOCAL, horizonteDe(e.jogador), agora)
-    const origem = cabeca ?? pontoDoAcerto(alvo, e.jogador, rw, agora, false)
+    // Olho voa em coordenadas da base, como o sangue.
+    const cabeca = projetarCabeca(alvo, e.jogador, t.rw, t.escalaV, t.focal, horizonteDe(e.jogador, t), agora)
+    const origem = cabeca ? { x: cabeca.x / t.q, y: cabeca.y / t.q } : pontoDoAcerto(alvo, e.jogador, t, agora, false)
     if (origem) {
-      e.olhos.push({ x: origem.x, y: origem.y, raio: cabeca ? Math.min(14, cabeca.raio) : 5, inicio: agora, giro: Math.random() * Math.PI * 2 })
+      e.olhos.push({ x: origem.x, y: origem.y, raio: cabeca ? Math.min(14, cabeca.raio / t.q) : 5, inicio: agora, giro: Math.random() * Math.PI * 2 })
     }
-    sangrar(e, alvo, rw, agora, 90, true)
+    sangrar(e, alvo, t, agora, 90, true)
     e.vinhetaAte = agora + 500
     e.acertos.set(alvo.id, agora + PISCAR_ACERTO_MS * 2)
     somArrancaOlho()
@@ -856,19 +892,37 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
     const cfg = comBonusCelular(DIFICULDADES[nivel], toque)
     let raf = 0
     let ultimo = performance.now()
+    // Guarda de desempenho: média dos quadros a cada ~2 s; lento desce a qualidade um passo.
+    let janelaMs = 0
+    let quadros = 0
 
     const quadro = (instante: number) => {
       const e = estadoRef.current
       if (!e || etapaRef.current !== 'jogando') return
-      const dt = Math.min(0.05, (instante - ultimo) / 1000)
+      const bruto = instante - ultimo
+      const dt = Math.min(0.05, bruto / 1000)
       ultimo = instante
+      // Salto enorme (aba em segundo plano, GC) não é o custo do quadro.
+      if (bruto > 0 && bruto < 250) {
+        janelaMs += bruto
+        quadros += 1
+        if (janelaMs >= 2000) {
+          const media = janelaMs / quadros
+          const atual = telaRef.current.q
+          const nova = ajustarQualidade(atual, media)
+          if (modoDemo) (window as unknown as { __vaniQualidade?: unknown }).__vaniQualidade = { q: atual, mediaMs: Math.round(media * 10) / 10, rw: telaRef.current.rw, rh: telaRef.current.rh }
+          if (nova !== atual) setTetoQualidade(nova)
+          janelaMs = 0
+          quadros = 0
+        }
+      }
       e.tempo += dt * 1000
       const agora = e.tempo
       const mapa = e.arena.mapa
 
       const ent = entradaRef.current
       const t = ent.teclas
-      const rw = telaRef.current.rw
+      const tl = telaRef.current
       e.sangue = atualizarSangue(e.sangue, dt)
       if (e.olhos.length) e.olhos = e.olhos.filter(o => agora - o.inicio < VOO_OLHO_MS)
 
@@ -913,12 +967,12 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
         const { acertou } = atirar(e.jogador, e.inimigos, mapa, equipamento.alcance, equipamento.raio)
         if (acertou !== null) {
           const alvo = e.inimigos.find(i => i.id === acertou)!
-          const cabeca = projetarCabeca(alvo, e.jogador, rw, ESCALA_V, FOCAL, horizonteDe(e.jogador), agora)
-          const headshot = ehHeadshot(cabeca, rw / 2, RH / 2)
+          const cabeca = projetarCabeca(alvo, e.jogador, tl.rw, tl.escalaV, tl.focal, horizonteDe(e.jogador, tl), agora)
+          const headshot = ehHeadshot(cabeca, tl.rw / 2, tl.rh / 2)
           const dano = danoDoAcerto(equipamento.dano, headshot)
           alvo.vida -= dano
           e.acertos.set(alvo.id, agora + PISCAR_ACERTO_MS)
-          sangrar(e, alvo, rw, agora, qtdSangue(dano, headshot), headshot)
+          sangrar(e, alvo, tl, agora, qtdSangue(dano, headshot), headshot)
           if (headshot) e.popup = { texto: 'HEADSHOT!', cor: '#ffd23f', ate: agora + 700 }
           if (alvo.vida <= 0) {
             abater(e, alvo, cfg, headshot)
@@ -929,7 +983,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
 
       if (ent.poder) {
         ent.poder = false
-        usarArrancaOlho(e, agora, rw, cfg, mapa)
+        usarArrancaOlho(e, agora, tl, cfg, mapa)
       }
 
       const celula = Math.floor(e.jogador.y) * mapa[0].length + Math.floor(e.jogador.x)
@@ -1112,6 +1166,21 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
   // PC: o clique trava o ponteiro no canvas. Mouse mira, botão esquerdo atira, rodinha troca a arma.
   // Esc solta o ponteiro e pausa, como nos jogos de tiro.
   const [travado, setTravado] = useState(false)
+
+  // PC: a primeira vez que o arranca-olho fica pronto na partida, mostra como usar.
+  const dicaOlhoRef = useRef(false)
+  const [dicaOlho, setDicaOlho] = useState(false)
+  const olhoPronto = hud.cargaPoder >= 1
+  useEffect(() => {
+    if (toque || etapa !== 'jogando' || !olhoPronto || dicaOlhoRef.current) return
+    dicaOlhoRef.current = true
+    setDicaOlho(true)
+  }, [toque, etapa, olhoPronto])
+  useEffect(() => {
+    if (!dicaOlho) return
+    const id = window.setTimeout(() => setDicaOlho(false), 3000)
+    return () => window.clearTimeout(id)
+  }, [dicaOlho])
   const travarMouse = () => {
     const c = canvasRef.current
     if (!c || document.pointerLockElement === c || typeof c.requestPointerLock !== 'function') return
@@ -1265,7 +1334,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
     <div style={deitado
       ? { position: 'absolute', right: 'calc(env(safe-area-inset-right) + 44px)', bottom: 'calc(env(safe-area-inset-bottom) + 16px)', display: 'flex', flexDirection: 'column', gap: 4, zIndex: 2 }
       : { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 4, padding: '6px 12px 0', flexShrink: 0 }}>
-      <BotaoOlho carga={hud.cargaPoder} grande={deitado} onUsar={() => { entradaRef.current.poder = true }} />
+      <BotaoOlho carga={hud.cargaPoder} grande={deitado || !toque} tecla={!toque} onUsar={() => { entradaRef.current.poder = true }} />
       {ORDEM_ARMAS.map((arma, i) => {
                   const ativa = hud.arsenal.atual === arma
                   const usavel = podeUsar(hud.arsenal, arma)
@@ -1418,7 +1487,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
               ref={canvasRef}
               onPointerDown={(ev) => { if (ev.pointerType === 'mouse' && etapa === 'jogando') travarMouse() }}
               width={tela.rw}
-              height={RH}
+              height={tela.rh}
               style={deitado
                 ? { width: '100%', height: '100%', display: 'block', imageRendering: 'pixelated', background: '#000' }
                 : { width: '100%', aspectRatio: `${RW} / ${RH}`, display: 'block', imageRendering: 'pixelated', background: '#000' }}
@@ -1460,6 +1529,14 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
               }}>Clique na tela para mirar com o mouse</div>
             )}
 
+            {!toque && etapa === 'jogando' && dicaOlho && (
+              <div role="status" style={{
+                position: 'absolute', left: '50%', bottom: deitado ? 96 : 56, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 3,
+                ...HUD_TEXTO, background: '#000c', color: '#fff', fontSize: 14, padding: '6px 12px', borderRadius: 8,
+                border: '1px solid #ff3b3080', whiteSpace: 'nowrap', animation: 'cacada-dica 3s ease-in forwards',
+              }}>👁 Arranca-olho pronto: G ou botão direito</div>
+            )}
+
             {/* HUD mínimo: vida e onda num canto, armas embaixo. Nada que tape a mira. */}
             <div style={{
               position: 'absolute', pointerEvents: 'none', ...HUD_TEXTO,
@@ -1497,7 +1574,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
                 </div>
               </div>
             )}
-            <style>{'@keyframes cacada-conta { from { transform: scale(1.6); opacity: 0.3 } to { transform: scale(1); opacity: 1 } } @keyframes cacada-protegido { 50% { opacity: 0.35 } } @keyframes cacada-chefe-flash { from { filter: brightness(2.2) } to { filter: none } } @keyframes cacada-olho-pronto { 0%, 100% { box-shadow: 0 0 6px 1px #ff3b30aa } 50% { box-shadow: 0 0 16px 4px #ff3b30 } }'}</style>
+            <style>{'@keyframes cacada-conta { from { transform: scale(1.6); opacity: 0.3 } to { transform: scale(1); opacity: 1 } } @keyframes cacada-protegido { 50% { opacity: 0.35 } } @keyframes cacada-chefe-flash { from { filter: brightness(2.2) } to { filter: none } } @keyframes cacada-dica { 0%, 70% { opacity: 1 } 100% { opacity: 0 } } @keyframes cacada-olho-pronto { 0%, 100% { box-shadow: 0 0 6px 1px #ff3b30aa } 50% { box-shadow: 0 0 16px 4px #ff3b30 } }'}</style>
 
             {deitado && (
               <div style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 8 }}>
@@ -1679,7 +1756,7 @@ function BarraChefe({ chefe, compacta }: { chefe: ChefeNaBarra & { atingido: boo
 }
 
 /** Arranca-olho: preenchimento radial enquanto recarrega; pronto, brilha. */
-function BotaoOlho({ carga, grande, onUsar }: { carga: number; grande: boolean; onUsar: () => void }) {
+function BotaoOlho({ carga, grande, tecla, onUsar }: { carga: number; grande: boolean; tecla: boolean; onUsar: () => void }) {
   const pronto = carga >= 1
   const tam = grande ? 52 : 40
   const segundos = Math.ceil((1 - carga) * RECARGA_PODER_MS / 1000)
@@ -1687,6 +1764,8 @@ function BotaoOlho({ carga, grande, onUsar }: { carga: number; grande: boolean; 
     <button
       type="button"
       aria-label={pronto ? 'Arranca-olho pronto' : `Arranca-olho recarregando, ${segundos} s`}
+      aria-keyshortcuts={tecla ? 'G' : undefined}
+      title={tecla ? 'Arranca-olho (G ou botão direito)' : undefined}
       disabled={!pronto}
       onPointerDown={ev => { ev.stopPropagation(); if (pronto) onUsar() }}
       style={{
@@ -1700,6 +1779,12 @@ function BotaoOlho({ carga, grande, onUsar }: { carga: number; grande: boolean; 
     >
       <Eye size={grande ? 24 : 18} strokeWidth={2.5} />
       {!pronto && <span style={{ ...HUD_TEXTO, position: 'absolute', bottom: -2, right: -2, fontSize: 9, color: '#ddd' }}>{segundos}</span>}
+      {tecla && (
+        <span aria-hidden style={{
+          ...HUD_TEXTO, position: 'absolute', top: -4, left: -4, minWidth: 16, height: 16, borderRadius: 4, fontSize: 10, lineHeight: '14px',
+          background: '#111', border: '1px solid #ffffff99', color: '#fff', textAlign: 'center',
+        }}>G</span>
+      )}
     </button>
   )
 }
