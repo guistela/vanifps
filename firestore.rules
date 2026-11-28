@@ -94,13 +94,20 @@ service cloud.firestore {
         && request.resource.data.pontos is int
         && request.resource.data.pontos >= 0
         && request.resource.data.pontos <= 10000000;
-      allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])
+      // Dono do jogo repõe pontuação perdida com uid "admin", sem reservar o nome.
+      allow create: if pontuacaoValida()
+        && ((ehDono() && request.resource.data.uid == 'admin')
+          || (request.auth != null
+            && request.resource.data.uid != 'admin'
+            && request.resource.data.uid == request.auth.uid
+            && exists(/databases/$(database)/documents/nomes/$(request.resource.data.chave))
+            && get(/databases/$(database)/documents/nomes/$(request.resource.data.chave)).data.uid == request.auth.uid));
+    }
+
+    function pontuacaoValida() {
+      return request.resource.data.keys().hasOnly(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])
         && request.resource.data.keys().hasAll(['nome', 'pontos', 'andar', 'onda', 'dificuldade', 'uid', 'chave', 'criadoEm'])
-        && request.resource.data.uid == request.auth.uid
         && chaveValida(request.resource.data.chave)
-        && exists(/databases/$(database)/documents/nomes/$(request.resource.data.chave))
-        && get(/databases/$(database)/documents/nomes/$(request.resource.data.chave)).data.uid == request.auth.uid
         && request.resource.data.nome is string
         && request.resource.data.nome.size() >= 1
         && request.resource.data.nome.size() <= 20
@@ -115,6 +122,18 @@ service cloud.firestore {
         && request.resource.data.onda <= 99
         && request.resource.data.dificuldade in ['facil', 'normal', 'dificil']
         && request.resource.data.criadoEm == request.time;
+    }
+
+    // Efeitos do jogo com som trocável pelo dono (hoje: arrancaOlho).
+    match /efeitos/{efeito} {
+      allow read: if true;
+      allow delete: if ehDono();
+      allow create, update: if ehDono()
+        && efeito in ['arrancaOlho']
+        && request.resource.data.keys().hasOnly(['somId', 'atualizadoEm'])
+        && request.resource.data.keys().hasAll(['somId', 'atualizadoEm'])
+        && idMidia(request.resource.data.somId)
+        && request.resource.data.atualizadoEm == request.time;
     }
 
     match /{documento=**} {

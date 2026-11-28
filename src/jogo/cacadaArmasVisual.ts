@@ -87,11 +87,13 @@ export interface PoseArma {
 
 // Escala da arma na tela, ancorada no meio da borda de baixo. Em 1 o punho
 // tinha 30 px e sumia atrás do HUD; estilo Doom, a arma ocupa o terço de baixo.
-const ESCALA_ARMA = 1.7
+// Menor e mais baixa: com o campo de visão aberto, a mão tapa menos a cena.
+const ESCALA_ARMA = 1.36
+const DESCIDA_ARMA = 6
 
 export function desenharArmaNaMao(ctx: CanvasRenderingContext2D, arma: Arma, rw: number, rh: number, p: PoseArma) {
   ctx.save()
-  ctx.translate(rw / 2, rh)
+  ctx.translate(rw / 2, rh + DESCIDA_ARMA)
   ctx.scale(ESCALA_ARMA, ESCALA_ARMA)
   ctx.translate(-rw / 2, -rh)
   desenharSemEscala(ctx, arma, rw, rh, p)

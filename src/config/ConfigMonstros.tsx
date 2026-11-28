@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronRight, ImageOff, ImagePlus, Mic, Play, Skull, Square, Upload, Volume2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, Eye, ImageOff, ImagePlus, Mic, Play, Skull, Square, Upload, Volume2 } from 'lucide-react'
 import { ehChefe, type TipoInimigo } from '../jogo/cacadaLogica'
 import { AUDIO_MAX_SEGUNDOS } from '../midia/limites'
 import { CONFIG_VAZIA, type ConfigMonstro } from '../midia/monstros'
@@ -14,6 +14,8 @@ export default function ConfigMonstros({ acoes }: { acoes: Acoes }) {
 
   const { midia, monstros } = acoes
   return (
+    <>
+    <SomArrancaOlho acoes={acoes} />
     <section style={{ ...cartao, gap: 0, padding: 0, overflow: 'hidden' }}>
       <div style={{ padding: 14, fontSize: 13, color: COR.apagado, borderBottom: `1px solid ${COR.linha}` }}>
         Escolha um monstro para dar foto e sons próprios. Sem nada, ele usa o padrão.
@@ -42,6 +44,23 @@ export default function ConfigMonstros({ acoes }: { acoes: Acoes }) {
           </button>
         )
       })}
+    </section>
+    </>
+  )
+}
+
+/** Efeito do poder: o dono troca o som sintetizado por um da biblioteca. Salva na hora. */
+function SomArrancaOlho({ acoes }: { acoes: Acoes }) {
+  const atual = acoes.efeitos.arrancaOlho
+  return (
+    <section style={cartao}>
+      <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}><Eye size={18} /> Som do arranca-olho</h3>
+      <div style={{ fontSize: 13, color: COR.apagado }}>{atual ? 'Usando um som da biblioteca.' : 'Usando o som padrão.'} Toca mesmo com as falas dos monstros desligadas.</div>
+      <SeletorSom valor={atual} onMudar={id => void acoes.salvarSomArrancaOlho(id)} acoes={acoes} rotulo="Som do arranca-olho" />
+      <button type="button" disabled={acoes.ocupado || !atual} onClick={() => void acoes.salvarSomArrancaOlho(null)}
+        style={{ ...botao, justifySelf: 'start', opacity: atual ? 1 : 0.5 }}>
+        Limpar (volta ao som padrão)
+      </button>
     </section>
   )
 }

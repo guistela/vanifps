@@ -5,6 +5,7 @@ import { carregarMidia } from './midia/repositorio'
 import { MIDIA_VAZIA, type Midia } from './midia/tipos'
 import { carregarMonstros, type ConfigsMonstros } from './midia/monstros'
 import { midiaDemo, modoDemo, monstrosDemo } from './demo'
+import { EFEITOS_PADRAO, carregarEfeitos, type ConfigEfeitos } from './midia/efeitos'
 
 // Config fora do bundle inicial: quem só joga não baixa Auth nem a tela.
 const ConfigTela = lazy(() => import('./config/ConfigTela'))
@@ -24,6 +25,7 @@ export default function App() {
   }
   const [midia, setMidia] = useState<Midia>(() => (modoDemo ? midiaDemo() : MIDIA_VAZIA))
   const [monstros, setMonstros] = useState<ConfigsMonstros>(() => (modoDemo ? monstrosDemo() : {}))
+  const [efeitos, setEfeitos] = useState<ConfigEfeitos>(EFEITOS_PADRAO)
 
   useEffect(() => {
     const mudou = () => setRota(rotaAtual())
@@ -37,6 +39,7 @@ export default function App() {
     let ativo = true
     void carregarMidia().then(m => { if (ativo) setMidia(m) })
     void carregarMonstros().then(m => { if (ativo) setMonstros(m) })
+    void carregarEfeitos().then(f => { if (ativo) setEfeitos(f) })
     return () => { ativo = false }
   }, [])
 
@@ -47,6 +50,7 @@ export default function App() {
           if (mudou && !modoDemo) {
             void carregarMidia().then(setMidia)
             void carregarMonstros().then(setMonstros)
+            void carregarEfeitos().then(setEfeitos)
           }
           voltar()
         }} />
@@ -54,7 +58,7 @@ export default function App() {
     )
   }
   if (rota === 'jogo') {
-    return <CacadaGame midia={midia} monstros={monstros} onConfig={() => ir('#/config')} onInicio={voltar} />
+    return <CacadaGame midia={midia} monstros={monstros} efeitos={efeitos} onConfig={() => ir('#/config')} onInicio={voltar} />
   }
   return <PaginaInicial onJogar={() => ir('#/jogar')} onConfig={() => ir('#/config')} />
 }

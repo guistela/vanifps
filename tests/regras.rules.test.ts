@@ -229,6 +229,49 @@ describe('ranking', () => {
     await gravarR1()
     await assertSucceeds(deleteDoc(doc(dono(), 'ranking/r1')))
   })
+  it('dono do jogo repõe pontuação com uid admin, sem reservar o nome', async () => {
+    await assertSucceeds(addDoc(collection(dono(), 'ranking'), pontuacao({ uid: 'admin', pontos: 800_000 })))
+    await reservarVani()
+    await assertSucceeds(addDoc(collection(dono(), 'ranking'), pontuacao({ uid: 'admin' })))
+  })
+  it('repor como admin segue os tetos e pede o dono verificado', async () => {
+    await assertFails(addDoc(collection(dono(), 'ranking'), pontuacao({ uid: 'admin', pontos: 10_000_001 })))
+    await assertFails(addDoc(collection(dono(), 'ranking'), pontuacao({ uid: 'admin', extra: 1 })))
+    await assertFails(addDoc(collection(dono(), 'ranking'), pontuacao({ uid: 'outro-uid' })))
+    await assertFails(addDoc(collection(naoVerificado(), 'ranking'), pontuacao({ uid: 'admin' })))
+  })
+  it('quem não é dono do jogo não grava com uid admin', async () => {
+    await assertFails(addDoc(collection(jogador(), 'ranking'), pontuacao({ uid: 'admin' })))
+    await assertFails(addDoc(collection(outro(), 'ranking'), pontuacao({ uid: 'admin' })))
+    const falsoAdmin = env.authenticatedContext('admin').firestore()
+    await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'nomes/vani'), { uid: 'admin', nome: 'Vani' }) })
+    await assertFails(addDoc(collection(falsoAdmin, 'ranking'), pontuacao({ uid: 'admin' })))
+  })
+})
+
+describe('efeitos', () => {
+  const efeito = (extra: Record<string, unknown> = {}) => ({ somId: 'a1', atualizadoEm: serverTimestamp(), ...extra })
+  it('qualquer um lê', async () => {
+    await assertSucceeds(getDocs(collection(anonimo(), 'efeitos')))
+  })
+  it('dono grava, limpa e apaga o som do arranca-olho', async () => {
+    await assertSucceeds(setDoc(doc(dono(), 'efeitos/arrancaOlho'), efeito()))
+    await assertSucceeds(setDoc(doc(dono(), 'efeitos/arrancaOlho'), efeito({ somId: null })))
+    await assertSucceeds(deleteDoc(doc(dono(), 'efeitos/arrancaOlho')))
+  })
+  it('recusa quem não é dono', async () => {
+    await assertFails(setDoc(doc(outro(), 'efeitos/arrancaOlho'), efeito()))
+    await assertFails(setDoc(doc(anonimo(), 'efeitos/arrancaOlho'), efeito()))
+    await assertFails(setDoc(doc(naoVerificado(), 'efeitos/arrancaOlho'), efeito()))
+  })
+  it('recusa efeito desconhecido e formato inválido', async () => {
+    await assertFails(setDoc(doc(dono(), 'efeitos/explosao'), efeito()))
+    await assertFails(setDoc(doc(dono(), 'efeitos/arrancaOlho'), efeito({ somId: 'x'.repeat(65) })))
+    await assertFails(setDoc(doc(dono(), 'efeitos/arrancaOlho'), efeito({ somId: 5 })))
+    await assertFails(setDoc(doc(dono(), 'efeitos/arrancaOlho'), efeito({ extra: 1 })))
+    await assertFails(setDoc(doc(dono(), 'efeitos/arrancaOlho'), efeito({ atualizadoEm: new Date(0) })))
+    await assertFails(setDoc(doc(dono(), 'efeitos/arrancaOlho'), { somId: 'a1' }))
+  })
 })
 
 describe('resto do banco', () => {

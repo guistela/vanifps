@@ -3,6 +3,7 @@ import { gravarAudio, type Gravacao } from '../midia/captura'
 import { AUDIO_MAX_SEGUNDOS } from '../midia/limites'
 import type { AudioMidia, FotoMidia, Midia, TipoFoto } from '../midia/tipos'
 import type { ConfigMonstro, ConfigsMonstros } from '../midia/monstros'
+import type { ConfigEfeitos } from '../midia/efeitos'
 import { STATS_INIMIGO, ehChefe, type TipoInimigo } from '../jogo/cacadaLogica'
 
 export const COR = { fundo: '#0a0a0a', cartao: '#141414', linha: '#2a2a2a', texto: '#fff', apagado: '#aaa', erro: '#ef4444', ok: '#22c55e', destaque: '#38bdf8' }
@@ -27,6 +28,9 @@ export interface Acoes {
   apagarAudio: (a: AudioMidia) => Promise<void>
   salvarMonstro: (tipo: TipoInimigo, cfg: ConfigMonstro) => Promise<void>
   limparMonstro: (tipo: TipoInimigo) => Promise<void>
+  efeitos: ConfigEfeitos
+  /** null volta ao som padrão (sintetizado). */
+  salvarSomArrancaOlho: (somId: string | null) => Promise<void>
 }
 
 export function tocar(dataUrl: string, aoFalhar: () => void) {

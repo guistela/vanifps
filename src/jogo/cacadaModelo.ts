@@ -51,6 +51,8 @@ export function desenharInimigo(
   horizonte = altura / 2,
   /** 0..1: piscar vermelho do acerto (`intensidadeAcerto`). */
   atingido = 0,
+  /** Escala vertical da projeção; `altura` fica só como altura da tela. */
+  focalV = altura,
 ) {
   const base = altitude(i)
   const escala = STATS_INIMIGO[i.tipo].escala
@@ -73,7 +75,7 @@ export function desenharInimigo(
       const inv = 1 / Math.max(0.1, profundidade)
       return [
         largura / 2 + (dy * ca - dx * sa) * focal * inv,
-        horizonte + (0.5 - base - (z + d * lz) * escala) * altura * inv,
+        horizonte + (0.5 - base - (z + d * lz) * escala) * focalV * inv,
         profundidade,
       ]
     })

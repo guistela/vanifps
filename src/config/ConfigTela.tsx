@@ -5,6 +5,7 @@ import { firebaseConfigurado } from '../firebase'
 import { obterAuth } from '../firebaseAuth'
 import * as repo from '../midia/repositorio'
 import * as repoMonstros from '../midia/monstros'
+import * as repoEfeitos from '../midia/efeitos'
 import { monstrosQueUsam, semMidia, type ConfigMonstro, type ConfigsMonstros } from '../midia/monstros'
 import { blobParaDataUrl, comprimirFoto, duracaoAudio } from '../midia/captura'
 import { erroAudio, erroFoto } from '../midia/limites'
@@ -25,6 +26,7 @@ export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) =>
   const [usuario, setUsuario] = useState<User | null | undefined>(firebaseConfigurado && !modoDemo ? undefined : null)
   const [midia, setMidia] = useState<Midia>(() => (modoDemo ? midiaDemo() : MIDIA_VAZIA))
   const [monstros, setMonstros] = useState<ConfigsMonstros>(() => (modoDemo ? monstrosDemo() : {}))
+  const [efeitos, setEfeitos] = useState<repoEfeitos.ConfigEfeitos>(repoEfeitos.EFEITOS_PADRAO)
   const [aviso, setAviso] = useState<{ texto: string; erro: boolean } | null>(null)
   const [ocupado, setOcupado] = useState(false)
   const [aba, setAba] = useState<Aba>('monstros')
@@ -41,7 +43,8 @@ export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) =>
 
   useEffect(() => {
     if (!ehDono || modoDemo) return
-    void Promise.all([repo.carregarMidia(true), repoMonstros.carregarMonstros(true)]).then(([m, c]) => { setMidia(m); setMonstros(c) })
+    void Promise.all([repo.carregarMidia(true), repoMonstros.carregarMonstros(true), repoEfeitos.carregarEfeitos(true)])
+      .then(([m, c, f]) => { setMidia(m); setMonstros(c); setEfeitos(f) })
   }, [ehDono])
 
   const avisar = (texto: string, erro = false) => setAviso({ texto, erro })
@@ -49,9 +52,10 @@ export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) =>
   const recarregar = async () => {
     mudouRef.current = true
     if (modoDemo) return
-    const [m, c] = await Promise.all([repo.carregarMidia(true), repoMonstros.carregarMonstros(true)])
+    const [m, c, f] = await Promise.all([repo.carregarMidia(true), repoMonstros.carregarMonstros(true), repoEfeitos.carregarEfeitos(true)])
     setMidia(m)
     setMonstros(c)
+    setEfeitos(f)
   }
 
   async function tarefa<T>(fn: () => Promise<T>): Promise<T | null> {
@@ -74,13 +78,25 @@ export default function ConfigTela({ onVoltar }: { onVoltar: (mudou: boolean) =>
 
   /** Antes de apagar mídia em uso, tira a referência de quem usa. */
   const soltarReferencias = async (midiaId: string) => {
+    if (efeitos.arrancaOlho === midiaId) {
+      if (modoDemo) setEfeitos({ arrancaOlho: null })
+      else await repoEfeitos.salvarSomArrancaOlho(null)
+    }
     for (const t of monstrosQueUsam(midiaId, monstros)) await gravarMonstro(t, semMidia(monstros[t]!, midiaId))
   }
 
   const novoIdDemo = () => `demo-${Date.now()}`
 
   const acoes: Acoes = {
-    midia, monstros, ocupado, avisar,
+    midia, monstros, ocupado, avisar, efeitos,
+    salvarSomArrancaOlho: async somId => {
+      await tarefa(async () => {
+        if (modoDemo) setEfeitos({ arrancaOlho: somId })
+        else await repoEfeitos.salvarSomArrancaOlho(somId)
+        await recarregar()
+        avisar(somId ? 'Som do arranca-olho salvo.' : 'Arranca-olho voltou ao som padrão.')
+      })
+    },
     enviarFoto: (arquivo: File, tipo: TipoFoto) => tarefa(async () => {
       const dataUrl = await comprimirFoto(arquivo)
       const erro = erroFoto(dataUrl)

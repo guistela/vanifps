@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validarEdicao } from './admin'
+import { validarNovaPontuacao, validarEdicao } from './admin'
 import { criarRankingMemoria } from './ranking'
 
 const e = (nome: string, pontos: number) => ({ nome, pontos, andar: 1, onda: 1, dificuldade: 'normal' as const })
@@ -21,7 +21,31 @@ describe('validarEdicao', () => {
   })
 })
 
+describe('validarNovaPontuacao', () => {
+  it('aceita e limpa', () => {
+    expect(validarNovaPontuacao({ nome: ' Vani ', pontos: '800.000', andar: '5', onda: '3', dificuldade: 'dificil' }))
+      .toEqual({ ok: true, entrada: { nome: 'Vani', pontos: 800_000, andar: 5, onda: 3, dificuldade: 'dificil' } })
+  })
+  it('recusa campos fora dos tetos da regra', () => {
+    const base = { nome: 'Vani', pontos: '10', andar: '1', onda: '1', dificuldade: 'normal' }
+    expect(validarNovaPontuacao({ ...base, nome: '  ' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, nome: '!!!' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, pontos: '10000001' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, andar: '0' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, andar: '1000' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, onda: '100' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, onda: '1,5' }).ok).toBe(false)
+    expect(validarNovaPontuacao({ ...base, dificuldade: 'insano' }).ok).toBe(false)
+  })
+})
+
 describe('admin do ranking em memória', () => {
+  it('adicionar põe a linha no ranking sem reservar o nome', async () => {
+    const r = criarRankingMemoria([e('A', 500)])
+    await r.admin.adicionar(e('Vani', 800_000))
+    expect((await r.top())[0]).toMatchObject({ nome: 'Vani', pontos: 800_000 })
+    expect(await r.donoDoNome('Vani')).toBe('livre')
+  })
   it('lista tudo do maior para o menor, além do top 10', async () => {
     const r = criarRankingMemoria([])
     for (let k = 1; k <= 12; k++) await r.salvar(e(`J${k}`, k * 100))

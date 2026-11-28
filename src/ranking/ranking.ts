@@ -89,6 +89,7 @@ export function criarRankingMemoria(
       nomes: async () => [...donos].map(([chave, d]) => ({ chave, nome: d.nome, criadoEm: d.criadoEm }))
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
       liberarNome: async chave => { donos.delete(chave) },
+      adicionar: async e => { linhas.push({ ...e, id: `m${++seq}`, criadoEm: agora() }) },
     },
   }
 }

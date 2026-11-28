@@ -21,6 +21,8 @@ export interface Inimigo {
   proximaInvocacaoEm?: number
   /** Altura da base do corpo acima do chão (voadores). Sem valor: `STATS_INIMIGO[tipo].voo ?? 0`. */
   alt?: number
+  /** Vida ao nascer: barra do chefe e arranca-olho. */
+  vidaMax?: number
 }
 
 /** Ovo arremessado. Velocidade em células por segundo. `de` = id de quem atirou. */
@@ -515,7 +517,8 @@ export function moverInimigos(
           const px = i.x + Math.cos(a) * 0.7
           const py = i.y + Math.sin(a) * 0.7
           const pos = livre(px, py, RAIO_INIMIGO, mapa) ? { x: px, y: py } : { x: i.x, y: i.y }
-          invocados.push({ id: proximoId++, ...pos, tipo: 'pintinho', vida: Math.ceil(STATS_INIMIGO.pintinho.vida * cfg.vidaMult), proximoAtaqueEm: 0, ang: a })
+          const vida = Math.ceil(STATS_INIMIGO.pintinho.vida * cfg.vidaMult)
+          invocados.push({ id: proximoId++, ...pos, tipo: 'pintinho', vida, vidaMax: vida, proximoAtaqueEm: 0, ang: a })
         }
       }
     }
@@ -637,7 +640,8 @@ export function montarOnda(onda: number, cfg: ConfigDificuldade, j: Jogador, sem
   return tipos.slice(0, livres.length).map((tipo, id) => {
     const pos = livres.splice(Math.floor(rand() * livres.length), 1)[0]
     const extraChefe = ehChefe(tipo) ? onda : 0
-    return { id, x: pos.x, y: pos.y, tipo, vida: Math.ceil((STATS_INIMIGO[tipo].vida + extraChefe) * cfg.vidaMult * multDificuldade), proximoAtaqueEm: 0 }
+    const vida = Math.ceil((STATS_INIMIGO[tipo].vida + extraChefe) * cfg.vidaMult * multDificuldade)
+    return { id, x: pos.x, y: pos.y, tipo, vida, vidaMax: vida, proximoAtaqueEm: 0 }
   })
 }
 

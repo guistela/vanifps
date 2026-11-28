@@ -115,6 +115,10 @@ function rankingAdminFirestore(): RankingAdmin {
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
     },
     liberarNome: chave => deleteDoc(doc(db(), COL_NOMES, chave)),
+    // uid "admin": a regra deixa só o dono gravar assim, sem passar pela reserva do nome.
+    adicionar: async e => {
+      await addDoc(collection(db(), COL_RANKING), { ...e, uid: 'admin', chave: chaveDoNome(e.nome), criadoEm: serverTimestamp() })
+    },
   }
 }
 

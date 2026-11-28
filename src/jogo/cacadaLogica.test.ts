@@ -143,6 +143,11 @@ describe('montarOnda', () => {
     }
   })
 
+  it('guarda a vida máxima de cada um ao nascer', () => {
+    const j = jogadorEm(1.5, 1.5)
+    for (const i of montarOnda(4, DIFICULDADES.normal, j, 3)) expect(i.vidaMax).toBe(i.vida)
+  })
+
   it('traz um chefe só na última onda do andar', () => {
     const j = jogadorEm(1.5, 1.5)
     const chefes = (onda: number) => montarOnda(onda, DIFICULDADES.normal, j, 3).filter(i => ehChefe(i.tipo))
@@ -334,6 +339,7 @@ describe('chefes', () => {
     expect(r2.invocados.length).toBeGreaterThan(0)
     for (const p of r2.invocados) {
       expect(p.tipo).toBe('pintinho')
+      expect(p.vidaMax).toBe(p.vida)
       expect(p.id).toBeGreaterThan(5)
       expect(ehParede(p.x, p.y)).toBe(false)
     }

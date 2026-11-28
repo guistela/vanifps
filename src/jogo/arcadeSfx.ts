@@ -155,6 +155,29 @@ export function sintetizarTiro(arma: ArmaSom, d: Float32Array, sr: number): void
   }
 }
 
+export const DURACAO_ARRANCA_OLHO = 0.45
+
+/** Arranca-olho: rasgo molhado (ruído filtrado com gorgolejo) e um "plop" grave que cai de altura. */
+export function sintetizarArrancaOlho(d: Float32Array, sr: number): void {
+  let suave = 0
+  let fase = 0
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr
+    const r = ruidoBranco()
+    suave += (r - suave) * 0.22
+    // Gorgolejo: o ruído abre e fecha em ~38 Hz.
+    const gorgolejo = 0.55 + 0.45 * Math.sin(2 * Math.PI * 38 * t)
+    const rasgo = suave * 1.6 * gorgolejo * Math.exp(-t * 9)
+    const tPop = t - 0.09
+    let pop = 0
+    if (tPop > 0) {
+      fase += (320 * Math.exp(-tPop * 18) + 70) / sr
+      pop = Math.sin(2 * Math.PI * fase) * Math.exp(-tPop * 14) * Math.min(1, tPop / 0.004)
+    }
+    d[i] = rasgo + pop * 1.2 + r * 0.25 * Math.exp(-t * 80)
+  }
+}
+
 export function createSfx() {
   let ac: AudioContext | null = null
   let musicNode: GainNode | null = null
@@ -255,6 +278,17 @@ export function createSfx() {
       ultimaDor = proximaVariante(ultimaDor)
       const buffer = dorBuffers[ultimaDor] ??= grava(ctx, 0.3, sintetizaDor, 0.4)
       tocarEfeito(ctx, buffer, 0.96 + Math.random() * 0.08)
+    } catch { /* áudio indisponível */ }
+  }
+
+  let olhoBuffer: AudioBuffer | undefined
+  const arrancaOlho = () => {
+    if (soundMode === 'mute') return
+    try {
+      const ctx = ensure()
+      if (!ctx) return
+      olhoBuffer ??= grava(ctx, DURACAO_ARRANCA_OLHO, sintetizarArrancaOlho, 0.6)
+      tocarEfeito(ctx, olhoBuffer, 0.95 + Math.random() * 0.1)
     } catch { /* áudio indisponível */ }
   }
 
@@ -394,6 +428,7 @@ export function createSfx() {
     },
     getVolumeMusica: () => volumeMusica,
     tiro,
+    arrancaOlho,
     start: () => tone(440, 0.06),
     skull: () => { tone(660, 0.05); tone(880, 0.07) },
     hit: () => tone(120, 0.12, 'sawtooth', 0.04),
@@ -566,6 +601,7 @@ export function createSfx() {
       passoBuffers[0] = []
       passoBuffers[1] = []
       dorBuffers.length = 0
+      olhoBuffer = undefined
     },
   }
 }

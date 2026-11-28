@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
-import { LIMITE_ADMIN, validarEdicao, type LinhaAdmin, type NomeReservado, type RankingAdmin } from '../ranking/admin'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { LIMITE_ADMIN, validarEdicao, validarNovaPontuacao, type LinhaAdmin, type NomeReservado, type RankingAdmin } from '../ranking/admin'
 import { NOME_MAX } from '../ranking/nome'
 import { COR, botao, cartao } from './ui'
 
@@ -125,6 +125,8 @@ export default function ConfigRanking({ admin, avisar }: { admin: RankingAdmin; 
         </ol>
       </section>
 
+      <AdicionarPontuacao ocupado={ocupado} aoAdicionar={(e, ok) => void tarefa(async () => { await admin.adicionar(e); ok() }, 'Pontuação adicionada.')} />
+
       <section style={cartao}>
         <h2 style={{ margin: 0, fontSize: 16 }}>Nomes reservados ({nomes.length})</h2>
         <div style={{ fontSize: 13, color: COR.apagado }}>Cada nome fica preso ao aparelho que salvou primeiro. Liberar deixa outro aparelho usar, por exemplo quando alguém troca de celular.</div>
@@ -204,5 +206,49 @@ function DialogoZerar({ admin, aoFechar, avisar }: {
         </div>
       </form>
     </div>
+  )
+}
+
+const VAZIO = { nome: '', pontos: '', andar: '1', onda: '1', dificuldade: 'normal' }
+
+/** Repõe pontuação perdida. Não reserva o nome: o jogador ainda pode salvar com ele. */
+function AdicionarPontuacao({ ocupado, aoAdicionar }: {
+  ocupado: boolean; aoAdicionar: (e: Parameters<RankingAdmin['adicionar']>[0], limpar: () => void) => void
+}) {
+  const [aberto, setAberto] = useState(false)
+  const [c, setC] = useState(VAZIO)
+  const [erro, setErro] = useState<string | null>(null)
+  const mudar = (p: Partial<typeof VAZIO>) => { setC({ ...c, ...p }); setErro(null) }
+  if (!aberto) {
+    return (
+      <button type="button" style={{ ...botao, justifySelf: 'start' }} onClick={() => setAberto(true)}>
+        <Plus size={16} /> Adicionar pontuação
+      </button>
+    )
+  }
+  const enviar = () => {
+    const v = validarNovaPontuacao(c)
+    if (!v.ok) { setErro(v.erro); return }
+    aoAdicionar(v.entrada, () => { setC(VAZIO); setAberto(false) })
+  }
+  return (
+    <form style={cartao} onSubmit={ev => { ev.preventDefault(); enviar() }}>
+      <h2 style={{ margin: 0, fontSize: 16 }}>Adicionar pontuação</h2>
+      <div style={{ fontSize: 13, color: COR.apagado }}>Para repor uma pontuação perdida. Não reserva o nome.</div>
+      <input aria-label="Nome" placeholder="Nome" value={c.nome} maxLength={NOME_MAX * 2} style={campo} onChange={ev => mudar({ nome: ev.target.value })} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
+        <input aria-label="Pontos" placeholder="Pontos" inputMode="numeric" value={c.pontos} style={campo} onChange={ev => mudar({ pontos: ev.target.value })} />
+        <input aria-label="Andar" placeholder="Andar" inputMode="numeric" value={c.andar} style={campo} onChange={ev => mudar({ andar: ev.target.value })} />
+        <input aria-label="Onda" placeholder="Onda" inputMode="numeric" value={c.onda} style={campo} onChange={ev => mudar({ onda: ev.target.value })} />
+      </div>
+      <select aria-label="Dificuldade" value={c.dificuldade} style={{ ...campo, appearance: 'auto' }} onChange={ev => mudar({ dificuldade: ev.target.value })}>
+        {Object.entries(DIFICULDADE).map(([v, r]) => <option key={v} value={v}>{r}</option>)}
+      </select>
+      {erro && <div role="alert" style={{ fontSize: 13, color: COR.erro }}>{erro}</div>}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+        <button type="button" style={botaoPequeno} disabled={ocupado} onClick={() => { setAberto(false); setErro(null) }}>Cancelar</button>
+        <button type="submit" style={{ ...botaoPequeno, borderColor: COR.ok, color: COR.ok }} disabled={ocupado}>Adicionar</button>
+      </div>
+    </form>
   )
 }

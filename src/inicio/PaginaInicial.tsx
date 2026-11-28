@@ -1,6 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Settings } from 'lucide-react'
-import { RankingCard } from '../ranking/RankingUI'
+import { PedirNome, PendenteCard, RankingCard } from '../ranking/RankingUI'
+import { lerNomeLocal } from '../ranking/nomeLocal'
 
 const COR = {
   page: '#0a0a0a', surface: '#141414', line: '#2a2a2a', ink: '#ffffff', muted: '#aaaaaa',
@@ -26,6 +27,14 @@ function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
 }
 
 export default function PaginaInicial({ onJogar, onConfig }: { onJogar: () => void; onConfig: () => void }) {
+  const [nome, setNome] = useState(lerNomeLocal)
+  const [trocando, setTrocando] = useState(false)
+  const ola = nome && (
+    <div style={{ textAlign: 'center', fontSize: 14, color: COR.muted }}>
+      Olá, <b style={{ color: COR.ink }}>{nome}</b> ·{' '}
+      <button type="button" onClick={() => setTrocando(true)} style={{ background: 'none', border: 'none', padding: 0, color: COR.accent, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline' }}>trocar</button>
+    </div>
+  )
   return (
     <div style={{
       minHeight: '100%', background: COR.page, color: COR.ink, overflowX: 'hidden',
@@ -52,7 +61,10 @@ export default function PaginaInicial({ onJogar, onConfig }: { onJogar: () => vo
           </p>
         </header>
 
-        <button type="button" onClick={onJogar} style={botaoJogar}>🎯 Jogar</button>
+        <div style={{ display: 'grid', gap: 8 }}>
+          <button type="button" onClick={onJogar} style={botaoJogar}>🎯 Jogar</button>
+          {ola}
+        </div>
 
         <section aria-labelledby="como-jogar">
           <h2 id="como-jogar" style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 800 }}>Como jogar</h2>
@@ -64,17 +76,22 @@ export default function PaginaInicial({ onJogar, onConfig }: { onJogar: () => vo
               <li>Rodinha ou 1 a 4 trocam a arma.</li>
               <li>Esc pausa.</li>
               <li>Use o botão de tela cheia.</li>
+              <li>G ou botão direito: arranca-olho.</li>
             </Bloco>
             <Bloco titulo="📱 No celular">
               <li>Deite o celular.</li>
               <li>Polegar esquerdo move.</li>
               <li>Polegar direito mira.</li>
               <li>Toque para atirar.</li>
+              <li>Botão do olho: arranca-olho.</li>
             </Bloco>
           </div>
           <div style={{ marginTop: 10 }}>
             <Bloco titulo="🏆 Objetivo">
               <li>Cada andar tem 4 ondas e um chefe.</li>
+              <li>Você tem 3 vidas. Ao cair, volta em 3 s.</li>
+              <li>Arranca-olho: G ou botão direito no PC; botão do olho no celular. Recarrega a cada 25 s.</li>
+              <li>Tiro na cabeça dá dano dobrado e mais pontos.</li>
               <li>Caixas dão armas e munição.</li>
               <li>Coxinhas recuperam vida.</li>
               <li>Salve sua pontuação no ranking com seu nome.</li>
@@ -83,10 +100,13 @@ export default function PaginaInicial({ onJogar, onConfig }: { onJogar: () => vo
           </div>
         </section>
 
+        <PendenteCard />
+
         <RankingCard destaque titulo="🌎 Ranking geral" />
 
         <button type="button" onClick={onJogar} style={botaoJogar}>🎯 Jogar</button>
       </main>
+      {trocando && <PedirNome rotulo="Salvar" onFechar={() => setTrocando(false)} onConfirmar={n => { setNome(n); setTrocando(false) }} />}
     </div>
   )
 }

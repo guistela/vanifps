@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createSfx, DURACAO_TIRO, sintetizarTiro } from './arcadeSfx'
+import { createSfx, DURACAO_ARRANCA_OLHO, DURACAO_TIRO, sintetizarArrancaOlho, sintetizarTiro } from './arcadeSfx'
 import { FRASE_CACADA, PASSOS_POR_COMPASSO, passoCacada, DURACAO_PASSO_CACADA } from './cacadaMusica'
 
 /** AudioContext de mentira: conta nós criados e avança o relógio com os timers falsos. */
@@ -259,6 +259,25 @@ describe('tiro com som por arma', () => {
     ;(globalThis as { window?: unknown }).window = { AudioContext: f.Ctx }
     const sfx = createSfx()
     sfx.tiro('dispersor')
+    expect(f.criados.fontes).toBe(1)
+  })
+})
+
+describe('arranca-olho', () => {
+  it('sintetiza um som com corpo grave e estalo', () => {
+    const d = new Float32Array(Math.ceil(DURACAO_ARRANCA_OLHO * 8000))
+    sintetizarArrancaOlho(d, 8000)
+    expect(d.reduce((s, v) => s + v * v, 0)).toBeGreaterThan(0)
+    expect(d.every(Number.isFinite)).toBe(true)
+  })
+  it('toca por buffer e respeita o mudo', () => {
+    const f = fakeAudio()
+    ;(globalThis as { window?: unknown }).window = { AudioContext: f.Ctx }
+    const sfx = createSfx()
+    sfx.arrancaOlho()
+    expect(f.criados.fontes).toBe(1)
+    sfx.setModes('mute')
+    sfx.arrancaOlho()
     expect(f.criados.fontes).toBe(1)
   })
 })
