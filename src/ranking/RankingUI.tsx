@@ -10,6 +10,8 @@ const COR = { surface: '#141414', line: '#2a2a2a', ink: '#ffffff', muted: '#aaaa
 const MSG_COM_DONO = 'Esse nome já tem dono. Escolha outro.'
 
 const lerNome = () => lerNomeLocal() ?? ''
+const pts = (n: number) => `${n.toLocaleString('pt-BR')} pts`
+const msgRecorde = (recorde: number) => `Seu recorde continua ${pts(recorde)}.`
 
 /** Dica do dono do nome: consulta 400 ms depois da última tecla. */
 function useDonoDoNome(nome: string, ativo = true): DonoDoNome | null {
@@ -73,7 +75,7 @@ export function RankingCard({ destaque = false, titulo = '🌎 RANKING' }: { des
   )
 }
 
-type Envio = { tipo: 'pronto' } | { tipo: 'salvando' } | { tipo: 'salvo'; posicao: number | null } | { tipo: 'erro'; msg: string }
+type Envio = { tipo: 'pronto' } | { tipo: 'salvando' } | { tipo: 'salvo'; posicao: number | null; recorde?: number } | { tipo: 'erro'; msg: string }
 
 /** Uma gravação por partida: o pai troca a `key` a cada jogo novo. */
 export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao, onSalvo }: {
@@ -105,7 +107,7 @@ export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao, on
       gravarNomeLocal(entrada.nome)
       limparPendenteSeSalvo(entrada.pontos)
       setNome(entrada.nome)
-      setEnvio({ tipo: 'salvo', posicao: r.posicao })
+      setEnvio(r.tipo === 'recordeMantido' ? { tipo: 'salvo', posicao: null, recorde: r.recorde } : { tipo: 'salvo', posicao: r.posicao })
       onSalvo?.()
     } catch (err) {
       console.error('Falha ao salvar no ranking:', err)
@@ -149,7 +151,7 @@ export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao, on
       )}
       {envio.tipo === 'salvo' && (
         <div role="status" style={{ fontSize: 13, fontWeight: 800, color: COR.ouro, textAlign: 'center' }}>
-          {envio.posicao ? `Salvo! Você ficou em ${envio.posicao}º lugar.` : 'Salvo!'}
+          {envio.recorde !== undefined ? msgRecorde(envio.recorde) : envio.posicao ? `Salvo! Você ficou em ${envio.posicao}º lugar.` : 'Salvo!'}
         </div>
       )}
       {envio.tipo === 'erro' && <div role="alert" style={{ fontSize: 12, color: COR.erro, textAlign: 'center' }}>{envio.msg}</div>}
@@ -159,7 +161,7 @@ export function SalvarNoRanking({ pontos, andar, onda, dificuldade, corBotao, on
 
 const lugar = (posicao: number | null) => (posicao ? ` — ${posicao}º lugar` : '')
 
-type Auto = { tipo: 'salvando' } | { tipo: 'salvo'; nome: string; posicao: number | null } | { tipo: 'falhou'; msg: string }
+type Auto = { tipo: 'salvando' } | { tipo: 'salvo'; nome: string; posicao: number | null } | { tipo: 'recorde'; recorde: number } | { tipo: 'falhou'; msg: string }
 
 /**
  * Fim de jogo: com nome guardado, salva sozinho. Sem nome, ou se falhar (sem rede, nome de outro),
@@ -178,7 +180,7 @@ export function FimDeJogoRanking(props: { pontos: number; andar: number; onda: n
     ranking.salvar(entrada).then(r => {
       if (r.tipo === 'nomeComDono') { setAuto({ tipo: 'falhou', msg: MSG_COM_DONO }); return }
       limparPendenteSeSalvo(entrada.pontos)
-      setAuto({ tipo: 'salvo', nome: entrada.nome, posicao: r.posicao })
+      setAuto(r.tipo === 'recordeMantido' ? { tipo: 'recorde', recorde: r.recorde } : { tipo: 'salvo', nome: entrada.nome, posicao: r.posicao })
     }, err => {
       console.error('Falha ao salvar no ranking:', err)
       setAuto({ tipo: 'falhou', msg: 'Não deu para salvar agora. A pontuação fica guardada neste aparelho.' })
@@ -187,6 +189,7 @@ export function FimDeJogoRanking(props: { pontos: number; andar: number; onda: n
 
   if (!ranking || pontos <= 0) return null
   if (auto?.tipo === 'salvando') return <div role="status" style={{ fontSize: 13, color: COR.muted }}>Salvando no ranking como {nome}…</div>
+  if (auto?.tipo === 'recorde') return <div role="status" style={{ fontSize: 13, color: COR.muted, textAlign: 'center' }}>{msgRecorde(auto.recorde)}</div>
   if (auto?.tipo === 'salvo') {
     return <div role="status" style={{ fontSize: 13, fontWeight: 800, color: COR.ouro, textAlign: 'center' }}>Salvo no ranking como {auto.nome}{lugar(auto.posicao)}</div>
   }
@@ -214,7 +217,7 @@ export function PendenteCard() {
       display: 'grid', gap: 10, justifyItems: 'center', textAlign: 'center',
     }}>
       <div style={{ fontSize: 15, fontWeight: 800, color: COR.ouro }}>
-        {salvo ? 'Pontuação salva!' : `Você tem uma pontuação não salva: ${pendente.pontos.toLocaleString('pt-BR')} pts (Andar ${pendente.andar})`}
+        {salvo ? 'Pronto!' : `Você tem uma pontuação não salva: ${pts(pendente.pontos)} (Andar ${pendente.andar})`}
       </div>
       <SalvarNoRanking pontos={pendente.pontos} andar={pendente.andar} onda={pendente.onda} dificuldade={pendente.dificuldade} corBotao={COR.ouro} onSalvo={() => setSalvo(true)} />
       {!salvo && (

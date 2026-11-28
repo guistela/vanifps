@@ -19,8 +19,13 @@ export interface RankingAdmin {
   zerar: (liberarNomes: boolean, progresso: (feitos: number, total: number) => void) => Promise<void>
   nomes: () => Promise<NomeReservado[]>
   liberarNome: (chave: string) => Promise<void>
-  /** Repõe uma pontuação perdida. Não reserva o nome. */
-  adicionar: (e: EntradaRanking) => Promise<void>
+  /**
+   * Repõe uma pontuação perdida em ranking/{chave}. Não reserva o nome.
+   * false: o jogador já tem recorde maior ou igual, nada mudou.
+   */
+  adicionar: (e: EntradaRanking) => Promise<boolean>
+  /** Deixa uma linha por chave em ranking/{chave} (a de mais pontos) e apaga as outras. */
+  juntarDuplicados: (progresso: (feitos: number, total: number) => void) => Promise<void>
 }
 
 export type Edicao = { ok: true; nome: string; pontos: number } | { ok: false; erro: string }

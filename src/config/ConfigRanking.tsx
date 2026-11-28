@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Merge, Pencil, Plus, Trash2 } from 'lucide-react'
 import { LIMITE_ADMIN, validarEdicao, validarNovaPontuacao, type LinhaAdmin, type NomeReservado, type RankingAdmin } from '../ranking/admin'
 import { NOME_MAX } from '../ranking/nome'
+import { melhorPorJogador, planoDeJuntar } from '../ranking/unico'
 import { COR, botao, cartao } from './ui'
 
 const DIFICULDADE = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' } as const
@@ -24,6 +25,8 @@ export default function ConfigRanking({ admin, avisar }: { admin: RankingAdmin; 
   const [ocupado, setOcupado] = useState(false)
   const [editando, setEditando] = useState<{ id: string; nome: string; pontos: string; erro: string | null } | null>(null)
   const [zerando, setZerando] = useState(false)
+  const [todas, setTodas] = useState(false)
+  const [juntando, setJuntando] = useState<{ feitos: number; total: number } | null>(null)
 
   const carregar = useCallback(async () => {
     try {
@@ -37,11 +40,10 @@ export default function ConfigRanking({ admin, avisar }: { admin: RankingAdmin; 
 
   useEffect(() => { void carregar() }, [carregar])
 
-  const tarefa = async (fn: () => Promise<void>, ok: string) => {
+  const tarefa = async (fn: () => Promise<void | string>, ok: string) => {
     setOcupado(true)
     try {
-      await fn()
-      avisar(ok)
+      avisar((await fn()) || ok)
     } catch (err) {
       console.error(err)
       avisar('Não deu certo. Tente de novo.', true)
@@ -69,16 +71,41 @@ export default function ConfigRanking({ admin, avisar }: { admin: RankingAdmin; 
     )
   }
 
-  const { linhas, mais, nomes } = carga
+  const { linhas: entradas, mais, nomes } = carga
+  const unicas = melhorPorJogador(entradas)
+  const linhas = todas ? entradas : unicas
+  const { gravar, apagar } = planoDeJuntar(entradas)
+  const repetidas = entradas.length - unicas.length
+
+  const juntar = () => {
+    const extra = mais ? ' Também olha as linhas além das mostradas.' : ''
+    if (!confirm(`Juntar duplicados? Cada jogador fica só com o recorde e ${repetidas.toLocaleString('pt-BR')} entrada(s) repetida(s) somem.${extra} Não dá para desfazer.`)) return
+    setJuntando({ feitos: 0, total: 0 })
+    void tarefa(async () => {
+      try { await admin.juntarDuplicados((feitos, total) => setJuntando({ feitos, total })) } finally { setJuntando(null) }
+    }, 'Duplicados juntados.')
+  }
   return (
     <>
       <section style={cartao}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0, fontSize: 16, flex: 1 }}>Ranking ({linhas.length}{mais ? '+' : ''})</h2>
+          <h2 style={{ margin: 0, fontSize: 16, flex: 1 }}>Ranking ({linhas.length}{mais ? '+' : ''} {todas ? 'entradas' : 'jogadores'})</h2>
+          <button type="button" style={botao} disabled={ocupado || (gravar.length === 0 && apagar.length === 0 && !mais)} onClick={juntar}>
+            <Merge size={16} /> Juntar duplicados
+          </button>
           <button type="button" style={botaoPerigo} disabled={ocupado || (linhas.length === 0 && nomes.length === 0)} onClick={() => setZerando(true)}>
             <Trash2 size={16} /> Zerar ranking
           </button>
         </div>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+          <input type="checkbox" checked={todas} onChange={ev => setTodas(ev.target.checked)} style={{ width: 18, height: 18 }} />
+          Mostrar todas as entradas{repetidas > 0 ? ` (${repetidas.toLocaleString('pt-BR')} repetida${repetidas > 1 ? 's' : ''})` : ''}
+        </label>
+        {juntando && (
+          <div role="status" style={{ fontSize: 13, color: COR.apagado }}>
+            Juntando… {juntando.feitos.toLocaleString('pt-BR')} de {juntando.total.toLocaleString('pt-BR')}
+          </div>
+        )}
         {mais && <div style={{ fontSize: 13, color: COR.apagado }}>Mostrando os {LIMITE_ADMIN} maiores. Tem mais abaixo.</div>}
         {linhas.length === 0 && <div style={{ fontSize: 13, color: COR.apagado }}>Ninguém no ranking.</div>}
         <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 0 }}>
@@ -125,7 +152,11 @@ export default function ConfigRanking({ admin, avisar }: { admin: RankingAdmin; 
         </ol>
       </section>
 
-      <AdicionarPontuacao ocupado={ocupado} aoAdicionar={(e, ok) => void tarefa(async () => { await admin.adicionar(e); ok() }, 'Pontuação adicionada.')} />
+      <AdicionarPontuacao ocupado={ocupado} aoAdicionar={(e, ok) => void tarefa(async () => {
+        const gravou = await admin.adicionar(e)
+        ok()
+        return gravou ? undefined : `${e.nome} já tem recorde maior ou igual. Nada mudou.`
+      }, 'Pontuação adicionada.')} />
 
       <section style={cartao}>
         <h2 style={{ margin: 0, fontSize: 16 }}>Nomes reservados ({nomes.length})</h2>
@@ -234,7 +265,7 @@ function AdicionarPontuacao({ ocupado, aoAdicionar }: {
   return (
     <form style={cartao} onSubmit={ev => { ev.preventDefault(); enviar() }}>
       <h2 style={{ margin: 0, fontSize: 16 }}>Adicionar pontuação</h2>
-      <div style={{ fontSize: 13, color: COR.apagado }}>Para repor uma pontuação perdida. Não reserva o nome.</div>
+      <div style={{ fontSize: 13, color: COR.apagado }}>Para repor uma pontuação perdida. Não reserva o nome. Se o jogador já tem recorde maior, fica o maior.</div>
       <input aria-label="Nome" placeholder="Nome" value={c.nome} maxLength={NOME_MAX * 2} style={campo} onChange={ev => mudar({ nome: ev.target.value })} />
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
         <input aria-label="Pontos" placeholder="Pontos" inputMode="numeric" value={c.pontos} style={campo} onChange={ev => mudar({ pontos: ev.target.value })} />

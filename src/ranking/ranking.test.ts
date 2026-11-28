@@ -32,6 +32,32 @@ describe('ranking em memória', () => {
   })
 })
 
+describe('uma linha por jogador', () => {
+  it('nova partida maior troca o recorde; o top mostra o jogador uma vez', async () => {
+    const r = criarRankingMemoria([], { uid: 'u1' })
+    await r.salvar(e('Gui', 100))
+    expect(await r.salvar(e('gui', 300))).toMatchObject({ tipo: 'salvo' })
+    const top = await r.top()
+    expect(top).toHaveLength(1)
+    expect(top[0]).toMatchObject({ pontos: 300, id: 'gui' })
+  })
+  it('partida menor ou igual não grava e devolve o recorde', async () => {
+    const r = criarRankingMemoria([], { uid: 'u1' })
+    await r.salvar(e('Gui', 300))
+    expect(await r.salvar(e('Gui', 200))).toEqual({ tipo: 'recordeMantido', recorde: 300 })
+    expect(await r.salvar(e('Gui', 300))).toEqual({ tipo: 'recordeMantido', recorde: 300 })
+    expect(await r.top()).toEqual([expect.objectContaining({ pontos: 300 })])
+  })
+  it('docs antigos repetidos aparecem uma vez, com o maior', async () => {
+    const r = criarRankingMemoria([e('Gui', 100), e('Vani', 200), e('gui', 500)])
+    expect((await r.top()).map(l => [l.nome, l.pontos])).toEqual([['gui', 500], ['Vani', 200]])
+  })
+  it('a posição conta jogadores, não partidas', async () => {
+    const r = criarRankingMemoria([e('A', 900), e('A', 800), e('B', 700)])
+    expect(await r.salvar(e('C', 750))).toEqual({ tipo: 'salvo', posicao: 2 })
+  })
+})
+
 describe('situacaoDoNome', () => {
   it('sem dono é livre; mesmo uid é meu; outro uid é de outro', () => {
     expect(situacaoDoNome(null, 'u1')).toBe('livre')

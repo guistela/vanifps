@@ -46,6 +46,22 @@ describe('admin do ranking em memória', () => {
     expect((await r.top())[0]).toMatchObject({ nome: 'Vani', pontos: 800_000 })
     expect(await r.donoDoNome('Vani')).toBe('livre')
   })
+  it('adicionar com o nome já no ranking fica com o maior', async () => {
+    const r = criarRankingMemoria([], { uid: 'u1' })
+    await r.salvar(e('Vani', 500))
+    expect(await r.admin.adicionar(e('Vani', 100))).toBe(false)
+    expect(await r.admin.adicionar(e('vani', 900))).toBe(true)
+    expect((await r.top()).map(l => l.pontos)).toEqual([900])
+    expect(await r.salvar(e('Vani', 1000))).toMatchObject({ tipo: 'salvo' })
+  })
+  it('juntar duplicados deixa uma linha por jogador, em ranking/{chave}', async () => {
+    const r = criarRankingMemoria([e('Gui', 100), e('Gui', 500), e('Vani', 300)])
+    const progresso: number[] = []
+    await r.admin.juntarDuplicados(feitos => progresso.push(feitos))
+    const { linhas } = await r.admin.listar()
+    expect(linhas.map(l => [l.id, l.pontos])).toEqual([['gui', 500], ['vani', 300]])
+    expect(progresso.length).toBeGreaterThan(0)
+  })
   it('lista tudo do maior para o menor, além do top 10', async () => {
     const r = criarRankingMemoria([])
     for (let k = 1; k <= 12; k++) await r.salvar(e(`J${k}`, k * 100))
