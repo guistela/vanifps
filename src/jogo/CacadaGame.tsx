@@ -9,13 +9,20 @@ import { desenharInimigoFoto, prepararFotos } from './fotoSprite'
 import { fotoDoInimigo } from './fotosInimigo'
 import { quemFala } from './falas'
 import { criarVozes } from './vozes'
+import { DIST_SOM_VIVO, escolherSonsVivos, midiaDoMonstro, somVivoDevido, type MidiaMonstro } from './somMonstro'
 import type { FotoMidia, Midia } from '../midia/tipos'
+import type { ConfigsMonstros } from '../midia/monstros'
 import {
   DIFICULDADES, INICIO,
-  andar, atirar, avancarProjeteis, bonusOnda, devoSoltarDrop, difAngulo, DROPS_CHAO, ehChefe, faseDaOnda, inclinar, intensidadeAcerto, lancarRaio, posicaoDoDrop, montarOnda, moverInimigos, PISCAR_ACERTO_MS, pontosAbate, rotasAte, sortearDropNoChao,
+  STATS_INIMIGO, andar, atirar, avancarProjeteis, bonusOnda, devoSoltarDrop, difAngulo, DROPS_CHAO, ehChefe, faseDaOnda, inclinar, intensidadeAcerto, lancarRaio, posicaoDoDrop, montarOnda, moverInimigos, PISCAR_ACERTO_MS, pontosAbate, rotasAte, sortearDropNoChao,
   type Andar, type Projetil,
-  type Inimigo, type Jogador, type NivelDificuldade,
+  type Inimigo, type Jogador, type NivelDificuldade, type TipoInimigo,
 } from './cacadaLogica'
+
+/** Som de quem está vivo: no máximo 2 juntos. Som de morte: no máximo 3 sobrepostos. */
+const MAX_SONS_VIVOS = 2
+const MAX_SONS_MORTE = 3
+const ALCANCE_SOM_MORTE = 12
 
 const MG = {
   page: '#0a0a0a',
@@ -100,6 +107,8 @@ interface Estado {
   /** Quem já falou nesta onda: cada bicho fala no máximo uma vez por onda. */
   falados: Set<number>
   ultimaFalaEm: number | null
+  /** Último som "vivo" de cada inimigo (tempo de jogo). Zera na morte e na troca de onda. */
+  ultimoSomVivo: Map<number, number>
 }
 
 interface Recorde { score: number; onda: number; andar: number; nivel: NivelDificuldade }
@@ -170,6 +179,7 @@ function novoEstado(nivel: NivelDificuldade): Estado {
     rotas: new Map(),
     falados: new Set(),
     ultimaFalaEm: null,
+    ultimoSomVivo: new Map(),
   }
 }
 
@@ -196,7 +206,7 @@ function larguraParaTela(w: number, h: number): number {
 }
 
 /** Fotos prontas para o quadro: só entram na escolha as que decodificaram. */
-interface FotosProntas { sprites: Map<string, HTMLCanvasElement>; lista: FotoMidia[] }
+interface FotosProntas { sprites: Map<string, HTMLCanvasElement>; lista: FotoMidia[]; porTipo: Map<TipoInimigo, string> }
 
 function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andando: boolean, t: Tela, fotos: FotosProntas) {
   const RW = t.rw
@@ -250,7 +260,7 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
   for (const { obj, ang, perp } of objetos) {
     if ('vida' in obj) {
       const atingido = intensidadeAcerto(e.acertos.get(obj.id), agora)
-      const idFoto = fotoDoInimigo(obj.id, obj.tipo, fotos.lista)
+      const idFoto = fotos.porTipo.get(obj.tipo) ?? fotoDoInimigo(obj.id, obj.tipo, fotos.lista)
       const sprite = idFoto ? fotos.sprites.get(idFoto) : undefined
       if (sprite) desenharInimigoFoto(ctx, obj, j, agora, RW, RH, FOCAL, zbuf, horiz, atingido, sprite)
       else desenharInimigo(ctx, obj, j, agora, RW, RH, FOCAL, zbuf, horiz, atingido)
@@ -361,8 +371,9 @@ function BarraVida({ vida, max, largura }: { vida: number; max: number; largura:
   )
 }
 
-export default function CacadaGame({ midia, onConfig }: {
+export default function CacadaGame({ midia, monstros, onConfig }: {
   midia: Midia
+  monstros: ConfigsMonstros
   onConfig: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -378,14 +389,24 @@ export default function CacadaGame({ midia, onConfig }: {
   const hudRef = useRef<Hud | null>(null)
   const [sfx] = useState<ArcadeSfx>(createSfx)
   const [vozes] = useState(criarVozes)
-  const fotosRef = useRef<FotosProntas>({ sprites: new Map(), lista: [] })
+  const fotosRef = useRef<FotosProntas>({ sprites: new Map(), lista: [], porTipo: new Map() })
+  const monstrosRef = useRef<Map<TipoInimigo, MidiaMonstro>>(new Map())
+  // Contagem de sons soltos tocando agora. Fica fora do Estado: o onended chega depois de reiniciar.
+  const sonsRef = useRef({ vivos: 0, mortes: 0 })
   useEffect(() => {
+    const porMonstro = new Map<TipoInimigo, MidiaMonstro>()
+    for (const t of Object.keys(STATS_INIMIGO) as TipoInimigo[]) porMonstro.set(t, midiaDoMonstro(t, monstros, midia))
+    monstrosRef.current = porMonstro
     let ativo = true
     void prepararFotos(midia.fotos).then(sprites => {
-      if (ativo) fotosRef.current = { sprites, lista: midia.fotos.filter(f => sprites.has(f.id)) }
+      if (!ativo) return
+      // Foto do tipo vale para todos daquele tipo, chefes inclusive.
+      const porTipo = new Map<TipoInimigo, string>()
+      for (const [t, m] of porMonstro) if (m.foto && sprites.has(m.foto.id)) porTipo.set(t, m.foto.id)
+      fotosRef.current = { sprites, lista: midia.fotos.filter(f => sprites.has(f.id)), porTipo }
     })
     return () => { ativo = false }
-  }, [midia.fotos])
+  }, [midia, monstros])
 
   const [etapa, setEtapa] = useState<Etapa>('menu')
   const [nivel, setNivel] = useState<NivelDificuldade>(lerDificuldade)
@@ -556,6 +577,15 @@ export default function CacadaGame({ midia, onConfig }: {
           if (alvo.vida <= 0) {
             e.inimigos = e.inimigos.filter(i => i.id !== acertou)
             e.acertos.delete(alvo.id)
+            e.ultimoSomVivo.delete(alvo.id)
+            const somMorte = monstrosRef.current.get(alvo.tipo)?.somMorte
+            if (somMorte && !sfx.mudo() && sonsRef.current.mortes < MAX_SONS_MORTE) {
+              const ang = difAngulo(Math.atan2(alvo.y - e.jogador.y, alvo.x - e.jogador.x), e.jogador.ang)
+              const dist = Math.hypot(alvo.x - e.jogador.x, alvo.y - e.jogador.y)
+              if (vozes.tocarSom(somMorte.id, dist, ang, volumeVozesRef.current, ALCANCE_SOM_MORTE, () => { sonsRef.current.mortes -= 1 })) {
+                sonsRef.current.mortes += 1
+              }
+            }
             e.score += pontosAbate(alvo.tipo, cfg)
             sfx.skull()
             const chance = Math.random()
@@ -591,9 +621,33 @@ export default function CacadaGame({ midia, onConfig }: {
         }
       }
 
+      // Som do monstro configurado: repete no intervalo dele enquanto está perto.
+      if (!sfx.mudo() && volumeVozesRef.current > 0) {
+        const candidatos: { id: number; dist: number; som: string; ang: number }[] = []
+        for (const i of e.inimigos) {
+          const m = monstrosRef.current.get(i.tipo)
+          if (!m?.somVivo) continue
+          if (!somVivoDevido(i, e.jogador, e.ultimoSomVivo.get(i.id), m.intervaloMs, agora)) continue
+          candidatos.push({
+            id: i.id, som: m.somVivo.id,
+            dist: Math.hypot(i.x - e.jogador.x, i.y - e.jogador.y),
+            ang: difAngulo(Math.atan2(i.y - e.jogador.y, i.x - e.jogador.x), e.jogador.ang),
+          })
+        }
+        for (const id of escolherSonsVivos(candidatos, sonsRef.current.vivos, MAX_SONS_VIVOS)) {
+          const c = candidatos.find(k => k.id === id)!
+          if (vozes.tocarSom(c.som, c.dist, c.ang, volumeVozesRef.current, DIST_SOM_VIVO, () => { sonsRef.current.vivos -= 1 })) {
+            sonsRef.current.vivos += 1
+            e.ultimoSomVivo.set(id, agora)
+          }
+        }
+      }
+
       // Fala: o bicho mais perto que ainda não falou nesta onda, um por vez.
+      // Quem tem som próprio de vivo fica fora: senão fala duas vezes.
       if (vozes.temClipes() && !vozes.ocupada() && !sfx.mudo()) {
-        const quem = quemFala(e.inimigos, e.jogador, e.falados, agora, e.ultimaFalaEm)
+        const falantes = e.inimigos.filter(i => !monstrosRef.current.get(i.tipo)?.somVivo)
+        const quem = quemFala(falantes, e.jogador, e.falados, agora, e.ultimaFalaEm)
         if (quem !== null) {
           const b = e.inimigos.find(i => i.id === quem)!
           const ang = difAngulo(Math.atan2(b.y - e.jogador.y, b.x - e.jogador.x), e.jogador.ang)
@@ -652,6 +706,7 @@ export default function CacadaGame({ midia, onConfig }: {
           }
           e.inimigos = montarOnda(e.onda, cfg, e.jogador, e.semente, e.arena.mapa)
           e.falados = new Set()
+          e.ultimoSomVivo = new Map()
           e.aviso = fase.ondaNoAndar === 1 ? `ANDAR ${fase.andarGlobal + 1} · ${fase.arena.nome.toUpperCase()}`
             : fase.temChefe ? `ONDA ${fase.ondaNoAndar} · CHEFE!` : `ONDA ${fase.ondaNoAndar}/${fase.ondasNoAndar}`
           e.avisoAte = agora + 1800

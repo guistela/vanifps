@@ -40,6 +40,26 @@ service cloud.firestore {
         && request.resource.data.criadoEm == request.time;
     }
 
+    // Um doc por tipo de inimigo (chaves de STATS_INIMIGO). Ids apontam para midia_fotos / midia_audios.
+    function idMidia(v) {
+      return v == null || (v is string && v.size() > 0 && v.size() <= 64);
+    }
+
+    match /monstros/{tipo} {
+      allow read: if true;
+      allow delete: if ehDono();
+      allow create, update: if ehDono()
+        && tipo in ['galinha', 'galo', 'pintinho', 'peru', 'cuspidor', 'ovo', 'urubu', 'rato',
+                    'galoGigante', 'galinhaMae', 'peruBlindado', 'chefe']
+        && request.resource.data.keys().hasOnly(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'atualizadoEm'])
+        && request.resource.data.keys().hasAll(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'atualizadoEm'])
+        && idMidia(request.resource.data.fotoId)
+        && idMidia(request.resource.data.somVivoId)
+        && idMidia(request.resource.data.somMorteId)
+        && request.resource.data.intervaloSeg in [2, 3]
+        && request.resource.data.atualizadoEm == request.time;
+    }
+
     match /{documento=**} {
       allow read, write: if false;
     }

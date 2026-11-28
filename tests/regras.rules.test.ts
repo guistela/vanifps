@@ -68,6 +68,38 @@ describe('midia_audios', () => {
   })
 })
 
+const monstro = (extra: Record<string, unknown> = {}) => ({
+  fotoId: 'f1', somVivoId: null, intervaloSeg: 2, somMorteId: 'a1', atualizadoEm: serverTimestamp(), ...extra,
+})
+
+describe('monstros', () => {
+  it('qualquer um lê', async () => {
+    await assertSucceeds(getDocs(collection(anonimo(), 'monstros')))
+  })
+  it('dono grava, atualiza e apaga um tipo conhecido', async () => {
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/galo'), monstro()))
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/galo'), monstro({ fotoId: null, intervaloSeg: 3 })))
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/peruBlindado'), monstro()))
+    await assertSucceeds(deleteDoc(doc(dono(), 'monstros/galo')))
+  })
+  it('recusa quem não é dono', async () => {
+    await assertFails(setDoc(doc(outro(), 'monstros/galo'), monstro()))
+    await assertFails(setDoc(doc(anonimo(), 'monstros/galo'), monstro()))
+    await assertFails(setDoc(doc(naoVerificado(), 'monstros/galo'), monstro()))
+  })
+  it('recusa tipo desconhecido', async () => {
+    await assertFails(setDoc(doc(dono(), 'monstros/dragao'), monstro()))
+  })
+  it('recusa formato inválido', async () => {
+    await assertFails(setDoc(doc(dono(), 'monstros/galo'), monstro({ intervaloSeg: 5 })))
+    await assertFails(setDoc(doc(dono(), 'monstros/galo'), monstro({ intervaloSeg: '2' })))
+    await assertFails(setDoc(doc(dono(), 'monstros/galo'), monstro({ fotoId: 3 })))
+    await assertFails(setDoc(doc(dono(), 'monstros/galo'), monstro({ somVivoId: 'x'.repeat(65) })))
+    await assertFails(setDoc(doc(dono(), 'monstros/galo'), monstro({ extra: 1 })))
+    await assertFails(setDoc(doc(dono(), 'monstros/galo'), { fotoId: null, somVivoId: null, intervaloSeg: 2, somMorteId: null }))
+  })
+})
+
 describe('resto do banco', () => {
   it('nega tudo', async () => {
     await assertFails(getDocs(collection(anonimo(), 'qualquer')))

@@ -22,7 +22,8 @@ Outros comandos:
 - `npm run test:rules`: testa o `firestore.rules` no emulador. Precisa de Java no PATH.
 - `npm run icons`: gera os PNGs do manifest a partir dos SVGs. Precisa do Playwright (`PLAYWRIGHT=/caminho/node_modules/playwright`).
 
-Modo demo (só em `npm run dev`): abra `/?demo=1`. Usa duas fotos geradas e um bipe, sem Firestore.
+Modo demo (só em `npm run dev`): abra `/?demo=1`. Usa fotos geradas e bipes, sem Firestore. A Galinha tem foto, som de vivo e som de morte próprios.
+A config em demo abre em `/#/config?demo=1`: pula o login e não grava nada.
 
 O `.npmrc` liga `legacy-peer-deps`. Motivo: o `vite-plugin-pwa` ainda não declara suporte ao Vite 8, e o npm quebra na resolução.
 
@@ -38,7 +39,20 @@ Todas em `.env.local` (fora do git):
 | `VITE_FIREBASE_APP_ID` | idem |
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | idem |
 
-## Configurar fotos e áudios
+## Configurar monstro a monstro
+
+A config tem duas abas: **Monstros** (abre primeiro) e **Biblioteca** (fotos e áudios soltos).
+
+1. Em **Monstros**, toque no bicho. Chefes aparecem como "Chefe: ...".
+2. **Foto**: escolha uma da biblioteca ou toque em **Enviar nova**. Vale para todos daquele tipo.
+3. **Som enquanto vivo**: repete a cada 2 s ou 3 s enquanto ele está vivo e a até 8 células. No máximo 2 desses sons tocam juntos, o mais perto primeiro.
+4. **Som ao morrer**: toca uma vez no abate, com volume pela distância e lado estéreo. No máximo 3 sobrepostos.
+5. **Salvar** grava em `monstros/{tipo}`. **Limpar** volta ao padrão.
+
+Monstro sem config segue o padrão: foto sorteada e falas soltas. Monstro com som de vivo não entra nas falas soltas.
+Apagar na Biblioteca uma mídia em uso mostra quem usa. Confirmar tira a referência desses monstros e apaga.
+
+## Biblioteca de fotos e áudios
 
 1. No jogo, toque na engrenagem pequena (ou abra `/#/config`).
 2. Entre com o Google. Só o e-mail do dono configura. A trava real está no `firestore.rules`.

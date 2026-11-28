@@ -8,6 +8,11 @@ export interface Vozes {
   ocupada: () => boolean
   /** Toca o clipe do inimigo. Devolve false se não tocou (sem clipe, ocupado, mudo). */
   falar: (idInimigo: number, distancia: number, angRelativo: number, volume: number) => boolean
+  /**
+   * Toca um clipe da biblioteca pelo id, fora da fila de falas (pode sobrepor).
+   * `aoTerminar` roda quando acaba ou é parado. Devolve false se não tocou.
+   */
+  tocarSom: (idAudio: string, distancia: number, angRelativo: number, volume: number, alcance: number, aoTerminar: () => void) => boolean
   parar: () => void
 }
 
@@ -16,6 +21,19 @@ export function criarVozes(): Vozes {
   let buffers: AudioBuffer[] = []
   let preparadoPara = ''
   let atual: AudioBufferSourceNode | null = null
+  let porId = new Map<string, AudioBuffer>()
+  const soltos = new Set<AudioBufferSourceNode>()
+
+  const montar = (c: AudioContext, buffer: AudioBuffer, volume: number, ganhoDist: number, angRelativo: number) => {
+    const fonte = c.createBufferSource()
+    fonte.buffer = buffer
+    const ganho = c.createGain()
+    ganho.gain.value = volume * ganhoDist
+    const pan = c.createStereoPanner()
+    pan.pan.value = panPorAngulo(angRelativo)
+    fonte.connect(ganho).connect(pan).connect(c.destination)
+    return fonte
+  }
 
   return {
     preparar(novo, clipes) {
@@ -24,13 +42,14 @@ export function criarVozes(): Vozes {
       ctx = novo
       preparadoPara = chave
       buffers = []
+      porId = new Map()
       const lote: (AudioBuffer | null)[] = new Array(clipes.length).fill(null)
       let pendentes = clipes.length
       clipes.forEach((c, k) => {
         void fetch(c.dataUrl)
           .then(r => r.arrayBuffer())
           .then(ab => novo.decodeAudioData(ab))
-          .then(b => { lote[k] = b }, () => { /* clipe ilegível: fica de fora */ })
+          .then(b => { lote[k] = b; if (ctx === novo && preparadoPara === chave) porId.set(c.id, b) }, () => { /* clipe ilegível: fica de fora */ })
           .finally(() => {
             pendentes -= 1
             // A ordem estável importa: o mesmo inimigo sempre fala o mesmo clipe.
@@ -45,13 +64,7 @@ export function criarVozes(): Vozes {
       const k = indiceDoClipe(idInimigo, buffers.length)
       if (k === null) return false
       try {
-        const fonte = ctx.createBufferSource()
-        fonte.buffer = buffers[k]
-        const ganho = ctx.createGain()
-        ganho.gain.value = volume * ganhoPorDistancia(distancia)
-        const pan = ctx.createStereoPanner()
-        pan.pan.value = panPorAngulo(angRelativo)
-        fonte.connect(ganho).connect(pan).connect(ctx.destination)
+        const fonte = montar(ctx, buffers[k], volume, ganhoPorDistancia(distancia), angRelativo)
         fonte.onended = () => { if (atual === fonte) atual = null }
         atual = fonte
         fonte.start()
@@ -61,9 +74,23 @@ export function criarVozes(): Vozes {
         return false
       }
     },
+    tocarSom(idAudio, distancia, angRelativo, volume, alcance, aoTerminar) {
+      const buffer = porId.get(idAudio)
+      if (!ctx || !buffer || volume <= 0) return false
+      try {
+        const fonte = montar(ctx, buffer, volume, ganhoPorDistancia(distancia, alcance), angRelativo)
+        soltos.add(fonte)
+        fonte.onended = () => { if (soltos.delete(fonte)) aoTerminar() }
+        fonte.start()
+        return true
+      } catch {
+        return false
+      }
+    },
     parar() {
       try { atual?.stop() } catch { /* já parou */ }
       atual = null
+      for (const f of soltos) { try { f.stop() } catch { /* já parou */ } }
     },
   }
 }

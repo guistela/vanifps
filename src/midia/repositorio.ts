@@ -38,12 +38,12 @@ async function buscar(): Promise<Midia> {
   return { fotos, audios }
 }
 
-export async function salvarFoto(dataUrl: string, tipo: TipoFoto): Promise<void> {
-  await addDoc(collection(obterDb(), COL_FOTOS), { dataUrl, tipo, criadoEm: serverTimestamp() })
+export async function salvarFoto(dataUrl: string, tipo: TipoFoto): Promise<string> {
+  return (await addDoc(collection(obterDb(), COL_FOTOS), { dataUrl, tipo, criadoEm: serverTimestamp() })).id
 }
 
-export async function salvarAudio(dataUrl: string, nome: string, segundos: number): Promise<void> {
-  await addDoc(collection(obterDb(), COL_AUDIOS), { dataUrl, nome, segundos, criadoEm: serverTimestamp() })
+export async function salvarAudio(dataUrl: string, nome: string, segundos: number): Promise<string> {
+  return (await addDoc(collection(obterDb(), COL_AUDIOS), { dataUrl, nome, segundos, criadoEm: serverTimestamp() })).id
 }
 
 export async function apagarFoto(id: string): Promise<void> {
