@@ -83,6 +83,14 @@ describe('monstros', () => {
     await assertSucceeds(setDoc(doc(dono(), 'monstros/velhinha'), monstro()))
     await assertSucceeds(deleteDoc(doc(dono(), 'monstros/galo')))
   })
+  it('imagem do projétil é opcional: string curta ou null', async () => {
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/cuspidor'), monstro({ projetilFotoId: 'foto1' })))
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/cuspidor'), monstro({ projetilFotoId: null })))
+    await assertSucceeds(setDoc(doc(dono(), 'monstros/cuspidor'), monstro()))
+    await assertFails(setDoc(doc(dono(), 'monstros/cuspidor'), monstro({ projetilFotoId: 'x'.repeat(65) })))
+    await assertFails(setDoc(doc(dono(), 'monstros/cuspidor'), monstro({ projetilFotoId: '' })))
+    await assertFails(setDoc(doc(dono(), 'monstros/cuspidor'), monstro({ projetilFotoId: 7 })))
+  })
   it('recusa quem não é dono', async () => {
     await assertFails(setDoc(doc(outro(), 'monstros/galo'), monstro()))
     await assertFails(setDoc(doc(anonimo(), 'monstros/galo'), monstro()))

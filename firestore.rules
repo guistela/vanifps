@@ -51,11 +51,12 @@ service cloud.firestore {
       allow create, update: if ehDono()
         && tipo in ['galinha', 'galo', 'pintinho', 'peru', 'cuspidor', 'ovo', 'urubu', 'rato',
                     'galoGigante', 'velhinha', 'galinhaMae', 'peruBlindado', 'chefe']
-        && request.resource.data.keys().hasOnly(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'atualizadoEm'])
+        && request.resource.data.keys().hasOnly(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'projetilFotoId', 'atualizadoEm'])
         && request.resource.data.keys().hasAll(['fotoId', 'somVivoId', 'intervaloSeg', 'somMorteId', 'atualizadoEm'])
         && idMidia(request.resource.data.fotoId)
         && idMidia(request.resource.data.somVivoId)
         && idMidia(request.resource.data.somMorteId)
+        && idMidia(request.resource.data.get('projetilFotoId', null))
         && request.resource.data.intervaloSeg in [2, 3]
         && request.resource.data.atualizadoEm == request.time;
     }

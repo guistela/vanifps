@@ -23,9 +23,13 @@ export function midiaDemo(): Midia {
   }
 }
 
-/** A galinha tem foto, som de vivo (a cada 2 s) e som de morte próprios. */
+/** A galinha tem foto, som de vivo (a cada 2 s) e som de morte próprios. Cuspidor e peru blindado atiram foto. */
 export function monstrosDemo(): ConfigsMonstros {
-  return { galinha: { fotoId: 'demo-galinha', somVivoId: 'demo-loop', intervaloSeg: 2, somMorteId: 'demo-morte' } }
+  return {
+    galinha: { fotoId: 'demo-galinha', somVivoId: 'demo-loop', intervaloSeg: 2, somMorteId: 'demo-morte' },
+    cuspidor: { fotoId: null, somVivoId: null, intervaloSeg: 3, somMorteId: null, projetilFotoId: 'demo-a' },
+    peruBlindado: { fotoId: null, somVivoId: null, intervaloSeg: 3, somMorteId: null, projetilFotoId: 'demo-a' },
+  }
 }
 
 function fotoGerada(fundo: string, forma: string, tipo: 'circulo' | 'quadrado' | 'triangulo'): string {

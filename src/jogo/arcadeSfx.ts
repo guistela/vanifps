@@ -126,8 +126,8 @@ const VARIANTES = 3
 const proximaVariante = (ultima: number) => (ultima + 1 + Math.floor(Math.random() * (VARIANTES - 1))) % VARIANTES
 
 /** Tiro da Caçada por arma: sintetizado uma vez, guardado em buffer (sem arquivo de áudio). */
-export type ArmaSom = 'soco' | 'pulso' | 'dispersor' | 'metralhadora'
-export const DURACAO_TIRO: Record<ArmaSom, number> = { soco: 0.14, pulso: 0.18, dispersor: 0.42, metralhadora: 0.08 }
+export type ArmaSom = 'soco' | 'pulso' | 'dispersor' | 'metralhadora' | 'escada'
+export const DURACAO_TIRO: Record<ArmaSom, number> = { soco: 0.14, pulso: 0.18, dispersor: 0.42, metralhadora: 0.08, escada: 0.34 }
 
 export function sintetizarTiro(arma: ArmaSom, d: Float32Array, sr: number): void {
   const n = d.length
@@ -148,6 +148,12 @@ export function sintetizarTiro(arma: ArmaSom, d: Float32Array, sr: number): void
       // Escopeta: estouro de ruído abafado e estrondo grave longo.
       suave += (r - suave) * 0.35
       d[i] = suave * 1.4 * Math.exp(-t * 9) + Math.sin(2 * Math.PI * 55 * t) * 0.9 * Math.exp(-t * 7) + r * 0.6 * Math.exp(-t * 70)
+    } else if (arma === 'escada') {
+      // Lança-escadas: "tunc" de madeira oco e um sopro que vai embora com a escada.
+      fase += (210 * Math.exp(-t * 30) + 95) / sr
+      suave += (r - suave) * (0.08 + 0.3 * x)
+      const sopro = Math.min(1, t / 0.03) * Math.exp(-((x - 0.45) ** 2) / 0.06)
+      d[i] = Math.sin(2 * Math.PI * fase) * Math.exp(-t * 26) + r * 0.4 * Math.exp(-t * 120) + suave * 1.6 * sopro
     } else {
       // Metralhadora: estalo seco e curto.
       d[i] = r * Math.exp(-t * 55) + Math.sin(2 * Math.PI * 170 * t) * 0.5 * Math.exp(-t * 45)

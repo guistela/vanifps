@@ -9,6 +9,10 @@ import { olharComMouse } from './cacadaMouse'
 import { ajustarQualidade, escolherQualidade } from './cacadaQualidade'
 import { emojiSprite } from './arcadeSprites'
 import { desenharFotoNaCabeca, prepararFotos } from './fotoSprite'
+import {
+  DANO_ESCADA, EMPURRAO_ESCADA, TAM_ESCADA, atualizarCacos, atualizarEscadas, lancarEscada, quebrarEscada,
+  type Caco, type EscadaVoando,
+} from './cacadaEscadas'
 import { fotoDoInimigo } from './fotosInimigo'
 import { quemFala } from './falas'
 import { criarVozes } from './vozes'
@@ -27,7 +31,7 @@ import type { FotoMidia, Midia } from '../midia/tipos'
 import type { ConfigsMonstros } from '../midia/monstros'
 import {
   DIFICULDADES, INICIO, comBonusCelular, BONUS_CELULAR, type ConfigDificuldade,
-  STATS_INIMIGO, alturaCorpo, altitude, andar, atirar, avancarProjeteis, bonusOnda, devoSoltarDrop, difAngulo, DROPS_CHAO, ehChefe, faseDaOnda, inclinar, intensidadeAcerto, lancarRaio, posicaoDoDrop, montarOnda, moverInimigos, PISCAR_ACERTO_MS, rotasAte, sortearDropNoChao,
+  STATS_INIMIGO, TIPOS_ATIRADORES, alturaCorpo, altitude, andar, atirar, empurrar, avancarProjeteis, bonusOnda, devoSoltarDrop, difAngulo, DROPS_CHAO, ehChefe, faseDaOnda, inclinar, intensidadeAcerto, lancarRaio, posicaoDoDrop, montarOnda, moverInimigos, PISCAR_ACERTO_MS, rotasAte, sortearDropNoChao,
   type Andar, type Projetil,
   type Inimigo, type Jogador, type NivelDificuldade, type TipoInimigo,
 } from './cacadaLogica'
@@ -72,7 +76,7 @@ const CHAVE_VOLUME_VOZES = 'vanifps:volumeVozes'
 const CHAVE_RECORDE = 'vanifps:recorde'
 const CHAVE_FALAS = 'vanifps:falasMonstros'
 
-const ITEM_EMOJI: Record<Drop, string> = { cura: '🍗', pulso: '🔋', dispersor: '📦', metralhadora: '🧰' }
+const ITEM_EMOJI: Record<Drop, string> = { cura: '🍗', pulso: '🔋', dispersor: '📦', metralhadora: '🧰', escada: '🪜' }
 const COR_PAREDE: Record<number, [number, number, number]> = {
   1: [125, 125, 132],
   2: [150, 64, 52],
@@ -121,6 +125,9 @@ interface Estado {
   semente: number
   arena: Andar
   projeteis: Projetil[]
+  /** Lança-escadas: escadinhas voando e degraus soltos da quebra. */
+  escadas: EscadaVoando[]
+  cacos: Caco[]
   explosoes: { x: number; y: number; ate: number }[]
   arsenal: Arsenal
   /** Arma do último golpe: a animação termina com ela mesmo se a munição acabou. */
@@ -215,6 +222,8 @@ function novoEstado(nivel: NivelDificuldade): Estado {
     semente,
     arena,
     projeteis: [],
+    escadas: [],
+    cacos: [],
     explosoes: [],
     arsenal: criarArsenal(),
     ataque: 'soco',
@@ -257,7 +266,7 @@ function botarNaFrente(e: Estado, tipo: TipoInimigo) {
 
 function armaAleatoria(): Exclude<Arma, 'soco'> {
   const r = Math.random()
-  return r < 0.5 ? 'pulso' : r < 0.8 ? 'dispersor' : 'metralhadora'
+  return r < 0.42 ? 'pulso' : r < 0.67 ? 'dispersor' : r < 0.85 ? 'metralhadora' : 'escada'
 }
 
 // Focal fixo: tela mais larga (celular deitado) abre o campo de visão para os
@@ -295,11 +304,88 @@ function larguraParaTela(w: number, h: number): number {
 }
 
 /** Fotos prontas para o quadro: só entram na escolha as que decodificaram. */
-interface FotosProntas { sprites: Map<string, HTMLCanvasElement>; lista: FotoMidia[]; porTipo: Map<TipoInimigo, string> }
+interface FotosProntas {
+  sprites: Map<string, HTMLCanvasElement>; lista: FotoMidia[]; porTipo: Map<TipoInimigo, string>
+  /** Imagem do projétil de quem atira (`TIPOS_ATIRADORES`). */
+  projetilPorTipo: Map<TipoInimigo, string>
+}
 
 /** Olhar para cima desce o horizonte (y-shear): a mira fica sempre no meio. */
 function horizonteDe(j: Jogador, t: Tela): number {
   return t.rh / 2 + (j.pitch ?? 0) * t.escalaV
+}
+
+/** Ponto do mundo (z = altura acima do chão) na tela interna. null atrás da câmera. */
+function projetarPonto(x: number, y: number, z: number, j: Jogador, t: Tela): { x: number; y: number; perp: number } | null {
+  const ang = difAngulo(Math.atan2(y - j.y, x - j.x), j.ang)
+  const perp = Math.hypot(x - j.x, y - j.y) * Math.cos(ang)
+  if (perp <= 0.15) return null
+  return { x: t.rw / 2 + Math.tan(ang) * t.focal, y: horizonteDe(j, t) + (0.5 - z) * t.escalaV / perp, perp }
+}
+
+/** Recorta o desenho às colunas em que nada da parede fica na frente. false se nada aparece. */
+function recortarPeloZbuf(ctx: CanvasRenderingContext2D, x0: number, x1: number, perp: number, t: Tela): boolean {
+  const a = Math.max(0, Math.floor(x0))
+  const b = Math.min(t.rw - 1, Math.ceil(x1))
+  let algum = false
+  let inicio = -1
+  ctx.beginPath()
+  for (let x = a; x <= b + 1; x++) {
+    const visivel = x <= b && t.zbuf[x] > perp
+    if (visivel && inicio < 0) inicio = x
+    if (!visivel && inicio >= 0) {
+      ctx.rect(inicio, 0, x - inicio, t.rh)
+      algum = true
+      inicio = -1
+    }
+  }
+  if (algum) ctx.clip()
+  return algum
+}
+
+const MADEIRA = '#b07a3e'
+const MADEIRA_ESCURA = '#4a2c14'
+const DEGRAUS = 4
+
+/** Escadinha de perfil: triângulo retângulo em degraus, centrada em (0, 0), meio lado `s`. */
+function perfilEscada(ctx: CanvasRenderingContext2D, s: number) {
+  const w = (2 * s) / DEGRAUS
+  ctx.beginPath()
+  ctx.moveTo(-s, s)
+  ctx.lineTo(s, s)
+  ctx.lineTo(s, -s)
+  for (let i = 1; i < DEGRAUS; i++) {
+    ctx.lineTo(s - i * w, -s + (i - 1) * w)
+    ctx.lineTo(s - i * w, -s + i * w)
+  }
+  ctx.lineTo(-s, -s + (DEGRAUS - 1) * w)
+  ctx.closePath()
+}
+
+function desenharEscadinha(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, giro: number, luz: number) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate(giro)
+  perfilEscada(ctx, s)
+  ctx.fillStyle = MADEIRA
+  ctx.fill()
+  if (luz < 1) { ctx.fillStyle = `rgba(0,0,0,${(1 - luz) * 0.8})`; ctx.fill() }
+  ctx.lineWidth = Math.max(1, s * 0.16)
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = MADEIRA_ESCURA
+  ctx.stroke()
+  // Pisos dos degraus: filete claro em cima de cada um.
+  const w = (2 * s) / DEGRAUS
+  ctx.strokeStyle = `rgba(255,220,160,${0.7 * luz})`
+  ctx.lineWidth = Math.max(0.6, s * 0.08)
+  ctx.beginPath()
+  for (let i = 0; i < DEGRAUS; i++) {
+    const y = -s + i * w + ctx.lineWidth
+    ctx.moveTo(s - (i + 1) * w + 1, y)
+    ctx.lineTo(s - i * w - 1, y)
+  }
+  ctx.stroke()
+  ctx.restore()
 }
 
 /** Ponto do bicho onde o sangue nasce, em coordenadas da base (÷ q): cabeça no headshot, meio do corpo no resto. */
@@ -418,14 +504,27 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
     ctx.fillRect(x, horiz - h / 2, 1, h)
   }
 
-  type Sprite = { x: number; y: number; emoji: string; escala: number; elevacao: number; flutua: boolean; brilho?: string }
+  type Sprite = {
+    x: number; y: number; emoji: string; escala: number; elevacao: number; flutua: boolean; brilho?: string
+    foto?: HTMLCanvasElement; giro?: number
+  }
+  type Voador = { x: number; y: number; z: number; giro: number; desenho: 'escada' | 'caco' }
+  const voadores: Voador[] = [
+    ...e.escadas.map(s => ({ x: s.x, y: s.y, z: s.z, giro: s.giro, desenho: 'escada' as const })),
+    ...e.cacos.map(c => ({ x: c.x, y: c.y, z: c.z, giro: c.giro, desenho: 'caco' as const })),
+  ]
   const sprites: Sprite[] = [
     // Item no chão grande e com brilho: some no piso escuro sem isso.
     ...e.itens.map(it => ({ x: it.x, y: it.y, emoji: ITEM_EMOJI[it.tipo], escala: 0.5, elevacao: 0, flutua: true, brilho: it.tipo === 'cura' ? '#ffb347' : '#5ff0ff' })),
-    ...e.projeteis.map(p => ({ x: p.x, y: p.y, emoji: '🥚', escala: 0.18, elevacao: 0.42, flutua: false })),
+    ...e.projeteis.map(p => {
+      const id = fotos.projetilPorTipo.get(p.tipo)
+      const foto = id ? fotos.sprites.get(id) : undefined
+      // Com foto: um pouco maior para ler o rosto, girando devagar.
+      return { x: p.x, y: p.y, emoji: '🥚', escala: foto ? 0.26 : 0.18, elevacao: foto ? 0.38 : 0.42, flutua: false, foto, giro: agora / 450 + p.de }
+    }),
     ...e.explosoes.filter(x => x.ate > agora).map(x => ({ x: x.x, y: x.y, emoji: '💥', escala: 1.2 * (0.6 + (x.ate - agora) / 700), elevacao: 0, flutua: false })),
   ]
-  const objetos = [...e.inimigos, ...e.quedas, ...sprites]
+  const objetos = [...e.inimigos, ...e.quedas, ...sprites, ...voadores]
     .map(obj => {
       const ang = difAngulo(Math.atan2(obj.y - j.y, obj.x - j.x), j.ang)
       const perp = Math.hypot(obj.x - j.x, obj.y - j.y) * Math.cos(ang)
@@ -439,6 +538,28 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
       desenharQueda(ctx, obj, j, agora, RW, TH, t.focal, zbuf, horiz, t.escalaV)
       continue
     }
+    if ('desenho' in obj) {
+      const p = projetarPonto(obj.x, obj.y, obj.z, j, t)
+      if (!p) continue
+      const s = (TAM_ESCADA * (obj.desenho === 'caco' ? 0.7 : 1) * t.escalaV) / p.perp
+      if (s < 0.5) continue
+      ctx.save()
+      if (recortarPeloZbuf(ctx, p.x - s * 1.5, p.x + s * 1.5, p.perp, t)) {
+        const luz = Math.max(0.35, 1 - p.perp / 12)
+        if (obj.desenho === 'escada') desenharEscadinha(ctx, p.x, p.y, s, obj.giro, luz)
+        else {
+          ctx.translate(p.x, p.y)
+          ctx.rotate(obj.giro)
+          ctx.fillStyle = MADEIRA
+          ctx.fillRect(-s * 1.6, -s * 0.6, s * 3.2, s * 1.2)
+          ctx.strokeStyle = MADEIRA_ESCURA
+          ctx.lineWidth = Math.max(0.8, s * 0.3)
+          ctx.strokeRect(-s * 1.6, -s * 0.6, s * 3.2, s * 1.2)
+        }
+      }
+      ctx.restore()
+      continue
+    }
     if ('vida' in obj) {
       const atingido = intensidadeAcerto(e.acertos.get(obj.id), agora)
       const idFoto = fotos.porTipo.get(obj.tipo) ?? fotoDoInimigo(obj.id, obj.tipo, fotos.lista)
@@ -448,12 +569,22 @@ function desenhar(ctx: CanvasRenderingContext2D, e: Estado, agora: number, andan
       if (cabeca && sprite) desenharFotoNaCabeca(ctx, cabeca, RW, zbuf, atingido, sprite)
       continue
     }
-    const img = emojiSprite(obj.emoji, t.q >= 2 ? 64 : 32, obj.brilho)
-    if (!img) continue
     const alturaParede = t.escalaV / perp
     const tam = alturaParede * obj.escala
     const cx = RW / 2 + Math.tan(ang) * t.focal
     const topo = horiz + alturaParede / 2 - tam - obj.elevacao * alturaParede + (obj.flutua ? Math.sin(agora / 200 + obj.x) * Math.min(4 * t.q, tam / 8) : 0)
+    if (obj.foto) {
+      ctx.save()
+      if (recortarPeloZbuf(ctx, cx - tam / 2, cx + tam / 2, perp, t)) {
+        ctx.translate(cx, topo + tam / 2)
+        ctx.rotate(obj.giro ?? 0)
+        ctx.drawImage(obj.foto, -tam / 2, -tam / 2, tam, tam)
+      }
+      ctx.restore()
+      continue
+    }
+    const img = emojiSprite(obj.emoji, t.q >= 2 ? 64 : 32, obj.brilho)
+    if (!img) continue
     const x0 = Math.max(0, Math.floor(cx - tam / 2))
     const x1 = Math.min(RW - 1, Math.ceil(cx + tam / 2))
     // Desenha em faixas contínuas visíveis (atrás da parede fica cortado pelo z-buffer).
@@ -614,7 +745,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
   const hudRef = useRef<Hud | null>(null)
   const [sfx] = useState<ArcadeSfx>(createSfx)
   const [vozes] = useState(criarVozes)
-  const fotosRef = useRef<FotosProntas>({ sprites: new Map(), lista: [], porTipo: new Map() })
+  const fotosRef = useRef<FotosProntas>({ sprites: new Map(), lista: [], porTipo: new Map(), projetilPorTipo: new Map() })
   const monstrosRef = useRef<Map<TipoInimigo, MidiaMonstro>>(new Map())
   const efeitosRef = useRef(efeitos)
   useEffect(() => { efeitosRef.current = efeitos }, [efeitos])
@@ -630,7 +761,12 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
       // Foto do tipo vale para todos daquele tipo, chefes inclusive.
       const porTipo = new Map<TipoInimigo, string>()
       for (const [t, m] of porMonstro) if (m.foto && sprites.has(m.foto.id)) porTipo.set(t, m.foto.id)
-      fotosRef.current = { sprites, lista: midia.fotos.filter(f => sprites.has(f.id)), porTipo }
+      const projetilPorTipo = new Map<TipoInimigo, string>()
+      for (const t of TIPOS_ATIRADORES) {
+        const id = monstros[t]?.projetilFotoId
+        if (id && sprites.has(id)) projetilPorTipo.set(t, id)
+      }
+      fotosRef.current = { sprites, lista: midia.fotos.filter(f => sprites.has(f.id)), porTipo, projetilPorTipo }
     })
     return () => { ativo = false }
   }, [midia, monstros])
@@ -975,7 +1111,8 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
         e.proximoTiroEm = agora + equipamento.intervalo
         e.arsenal = gastar(e.arsenal)
         sfx.tiro(arma)
-        const { acertou } = atirar(e.jogador, e.inimigos, mapa, equipamento.alcance, equipamento.raio)
+        const { acertou } = arma === 'escada' ? { acertou: null } : atirar(e.jogador, e.inimigos, mapa, equipamento.alcance, equipamento.raio)
+        if (arma === 'escada') e.escadas.push(lancarEscada(e.jogador))
         if (acertou !== null) {
           const alvo = e.inimigos.find(i => i.id === acertou)!
           const cabeca = projetarCabeca(alvo, e.jogador, tl.rw, tl.escalaV, tl.focal, horizonteDe(e.jogador, tl), agora)
@@ -1002,6 +1139,31 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
         e.celulaJogador = celula
         e.rotas = rotasAte(e.jogador, mapa)
       }
+      if (e.escadas.length) {
+        const voo = atualizarEscadas(e.escadas, e.inimigos, mapa, dt)
+        e.escadas = voo.escadas
+        for (const q of voo.quebras) e.cacos.push(...quebrarEscada(q, Math.random))
+        if (voo.quebras.length) sfx.hit()
+        for (const a of voo.acertos) {
+          const alvo = e.inimigos.find(i => i.id === a.id)
+          if (!alvo) continue
+          // Headshot pela posição da escada na tela, com a mesma regra da mira.
+          const ponto = projetarPonto(a.x, a.y, a.z, e.jogador, tl)
+          const cabeca = ponto ? projetarCabeca(alvo, e.jogador, tl.rw, tl.escalaV, tl.focal, horizonteDe(e.jogador, tl), agora) : null
+          const headshot = !!ponto && ehHeadshot(cabeca, ponto.x, ponto.y)
+          const danoEscada = danoDoAcerto(DANO_ESCADA, headshot)
+          alvo.vida -= danoEscada
+          e.acertos.set(alvo.id, agora + PISCAR_ACERTO_MS)
+          sangrar(e, alvo, tl, agora, qtdSangue(danoEscada, headshot), headshot)
+          if (headshot) e.popup = { texto: 'HEADSHOT!', cor: '#ffd23f', ate: agora + 700 }
+          e.cacos.push(...quebrarEscada(a, Math.random))
+          sfx.hit()
+          if (alvo.vida <= 0) abater(e, alvo, cfg, headshot)
+          else Object.assign(alvo, empurrar(alvo, a.dirX, a.dirY, EMPURRAO_ESCADA, mapa))
+        }
+      }
+      if (e.cacos.length) e.cacos = atualizarCacos(e.cacos, dt, mapa)
+
       const mov = moverInimigos(e.inimigos, e.jogador, cfg, dt, agora, mapa, e.rotas)
       e.inimigos = mov.inimigos.concat(mov.invocados)
       e.projeteis.push(...mov.disparos)
@@ -1100,6 +1262,8 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
             e.jogador = { ...e.jogador, x: INICIO.x, y: INICIO.y, ang: INICIO.ang }
             e.itens = []
             e.projeteis = []
+            e.escadas = []
+            e.cacos = []
             e.quedas = []
             e.celulaJogador = -1
           }
@@ -1154,7 +1318,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
       // Só no demo: B põe um chefe, V a velhinha e N uma galinha na frente, para testar barra, sangue e headshot.
       if (modoDemo && (k === 'b' || k === 'n' || k === 'v') && e) {
         botarNaFrente(e, k === 'b' ? 'peruBlindado' : k === 'v' ? 'velhinha' : 'galinha')
-        e.arsenal = coletar(e.arsenal, 'pulso')
+        e.arsenal = coletar(coletar(e.arsenal, 'pulso'), 'escada')
         return
       }
       if (k === 'g') { if (!ev.repeat) entradaRef.current.poder = true; return }
@@ -1471,7 +1635,7 @@ export default function CacadaGame({ midia, monstros, efeitos, onConfig, onInici
             Início
           </button>
           <p style={{ margin: 0, fontSize: 12, color: MG.muted, lineHeight: 1.5 }}>
-            {toque && !podeTelaCheia ? 'No iPhone, desligue o bloqueio de rotação e deite o celular. ' : ''}Polegar esquerdo: mova-se para qualquer lado. Polegar direito: arraste para mirar para os lados, para cima e para baixo, e toque para atirar. Os voadores ficam no alto e os pequenos correm rente ao chão. No PC, clique na tela para mirar com o mouse: WASD anda, o botão esquerdo atira, a rodinha troca a arma e Esc pausa. Sem mouse, use as setas ← →, R/F para olhar para cima e para baixo, e Espaço para atirar. Teclas 1 a 4 ou Q/E trocam a arma. Arranca-olho: G ou botão direito no PC; botão do olho no celular. Recarrega a cada 25 s. Você tem 3 vidas.
+            {toque && !podeTelaCheia ? 'No iPhone, desligue o bloqueio de rotação e deite o celular. ' : ''}Polegar esquerdo: mova-se para qualquer lado. Polegar direito: arraste para mirar para os lados, para cima e para baixo, e toque para atirar. Os voadores ficam no alto e os pequenos correm rente ao chão. No PC, clique na tela para mirar com o mouse: WASD anda, o botão esquerdo atira, a rodinha troca a arma e Esc pausa. Sem mouse, use as setas ← →, R/F para olhar para cima e para baixo, e Espaço para atirar. Teclas 1 a 5 ou Q/E trocam a arma. Arranca-olho: G ou botão direito no PC; botão do olho no celular. Recarrega a cada 25 s. Você tem 3 vidas.
           </p>
           <RecordeLocal recorde={recorde} />
           {pedindoNome && (

@@ -70,3 +70,17 @@ describe('arsenal', () => {
     expect(new Set(ORDEM_ARMAS)).toEqual(new Set(Object.keys(ARMAS)))
   })
 })
+
+describe('lança-escadas', () => {
+  it('entra depois das outras armas, com tecla própria e munição de caixa', () => {
+    expect(ORDEM_ARMAS.at(-1)).toBe('escada')
+    expect(ORDEM_ARMAS.indexOf('escada')).toBe(4)
+    expect(ARMAS.escada.sigla).toBe('ESCA')
+    expect(ARMAS.escada.pacote).toBe(8)
+    expect(ARMAS.escada.max).toBe(40)
+    expect(criarArsenal().municao.escada).toBe(0)
+    const a = coletar(criarArsenal(), 'escada')
+    expect(a.atual).toBe('escada')
+    expect(a.municao.escada).toBe(8)
+  })
+})

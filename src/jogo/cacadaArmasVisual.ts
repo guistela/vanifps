@@ -120,6 +120,7 @@ function desenharSemEscala(ctx: CanvasRenderingContext2D, arma: Arma, rw: number
   const y = rh + by + recuo
   if (arma === 'pulso') pistola(ctx, x, y, impulso, p.agora)
   else if (arma === 'dispersor') escopeta(ctx, x, y, impulso, p.agora)
+  else if (arma === 'escada') lancaEscadas(ctx, x, y + impulso * 5, impulso, p.golpe)
   else metralhadora(ctx, x, y, impulso, p.agora)
 }
 
@@ -244,3 +245,60 @@ function metralhadora(ctx: CanvasRenderingContext2D, x: number, y: number, impul
   boca(ctx, x, topo, 3.4, 1.9, '#3a3d42')
   maoNoCabo(ctx, x + 4, y - 10, y + 30, 24)
 }
+
+const MADEIRA = '#b07a3e'
+
+/** Escadinha de perfil (triângulo retângulo em degraus) apoiada em (cx, base). */
+function escadinha(ctx: CanvasRenderingContext2D, cx: number, base: number, lado: number) {
+  const n = 4
+  const w = lado / n
+  const x0 = cx - lado / 2
+  const pts: Pt[] = [[x0, base], [x0 + lado, base], [x0 + lado, base - lado]]
+  for (let i = 1; i < n; i++) {
+    pts.push([x0 + lado - i * w, base - lado + (i - 1) * w])
+    pts.push([x0 + lado - i * w, base - lado + i * w])
+  }
+  pts.push([x0, base - w])
+  peca(ctx, pts, MADEIRA, 1.2)
+  // Filete claro no piso de cada degrau.
+  for (let i = 0; i < n; i++) {
+    const y = base - lado + i * w + 0.9
+    face(ctx, [[x0 + lado - (i + 1) * w + 0.8, y], [x0 + lado - i * w - 0.8, y], [x0 + lado - i * w - 0.8, y + 1.2], [x0 + lado - (i + 1) * w + 0.8, y + 1.2]], rgb(MADEIRA, 1.45))
+  }
+}
+
+/** Lança-escadas: caixote verde-oliva com boca larga e uma escadinha carregada em cima. */
+function lancaEscadas(ctx: CanvasRenderingContext2D, x: number, y: number, impulso: number, golpe: number) {
+  const topo = y - 64
+  maoDeApoio(ctx, x - 24, y - 36, y + 30)
+  // Corpo largo e curto, afinando para a frente.
+  prisma(ctx, x, y - 6, 50, y - 40, 40, '#55623d', 4)
+  // Tubo de lançamento por cima, com cintas.
+  prisma(ctx, x, y - 36, 34, topo, 24, '#46512f', 3)
+  for (const k of [0.25, 0.6]) {
+    const fy = y - 36 + (topo - (y - 36)) * k
+    const w = 34 + (24 - 34) * k
+    peca(ctx, trapezio(x, fy + 1.5, w + 2, fy - 1.5, w + 1.6), '#2b311d', 0.7)
+  }
+  boca(ctx, x, topo, 10, 4.2, '#46512f')
+  // Escada carregada: some no disparo e volta subindo do trilho.
+  const recarga = golpe < 1 ? Math.max(0, (golpe - 0.45) / 0.55) : 1
+  if (recarga > 0) {
+    ctx.save()
+    ctx.globalAlpha = Math.min(1, recarga * 1.4)
+    escadinha(ctx, x - 2, y - 40 + (1 - recarga) * 10, 20)
+    ctx.restore()
+  }
+  if (impulso > 0.3) {
+    // Sopro de poeira de madeira saindo da boca.
+    ctx.fillStyle = `rgba(214,190,150,${0.6 * impulso})`
+    for (let k = 0; k < 5; k++) {
+      const a = -Math.PI / 2 + (k - 2) * 0.45
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * 12 * impulso, topo - 4 + Math.sin(a) * 9 * impulso, 3 + impulso * 3, 0, Math.PI * 2); ctx.fill()
+    }
+  }
+  // Gatilho vermelho e a mão no cabo.
+  peca(ctx, [[x + 6, y - 12], [x + 12, y - 12], [x + 12, y - 6], [x + 6, y - 6]], '#b3262b', 0.8)
+  maoNoCabo(ctx, x + 6, y - 6, y + 30, 26)
+}
+

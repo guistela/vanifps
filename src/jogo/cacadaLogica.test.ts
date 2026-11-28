@@ -273,6 +273,7 @@ describe('cuspidor', () => {
     expect(r.inimigos[0].x).toBeCloseTo(c.x, 5)
     expect(r.disparos).toHaveLength(1)
     expect(r.disparos[0].vx).toBeLessThan(0)
+    expect(r.disparos[0].tipo).toBe('cuspidor')
     expect(r.dano).toBe(0)
     const r2 = moverInimigos(r.inimigos, jogadorEm(1.5, 1.5), cfg, 0.016, 1100)
     expect(r2.disparos).toHaveLength(0)
@@ -287,7 +288,7 @@ describe('cuspidor', () => {
 })
 
 describe('avancarProjeteis', () => {
-  const ovo = (x: number, y: number, vx: number, vy: number): Projetil => ({ x, y, vx, vy, dano: 7, de: 1 })
+  const ovo = (x: number, y: number, vx: number, vy: number): Projetil => ({ x, y, vx, vy, dano: 7, de: 1, tipo: 'cuspidor' })
 
   it('some ao bater na parede', () => {
     const r = avancarProjeteis([ovo(1.5, 1.5, 0, -6)], jogadorEm(8.5, 8.5), 1)
@@ -351,6 +352,7 @@ describe('chefes', () => {
   it('peruBlindado atira rajada de ovos', () => {
     const r = moverInimigos([inimigo('peruBlindado', 1, 7.5, 1.5)], jogadorEm(1.5, 1.5), cfg, 0.016, 1000)
     expect(r.disparos.length).toBeGreaterThanOrEqual(3)
+    expect(r.disparos.every(d => d.tipo === 'peruBlindado')).toBe(true)
   })
 
   it('galoGigante dá investida mais rápida que o passo normal', () => {
@@ -491,6 +493,7 @@ describe('drops aleatórios no chão', () => {
   it('arma pesa mais que coxinha; sorteio repetível com a mesma semente', () => {
     expect(sortearDropNoChao(mapa, jogador, [], seq(0, 0.1, 0.1))!.tipo).not.toBe('cura')
     expect(sortearDropNoChao(mapa, jogador, [], seq(0, 0.9, 0.1))!.tipo).toBe('cura')
+    expect(sortearDropNoChao(mapa, jogador, [], seq(0, 0.1, 0.99))!.tipo).toBe('escada')
     expect(sortearDropNoChao(mapa, jogador, [], seq(0.3, 0.2, 0.5))).toEqual(sortearDropNoChao(mapa, jogador, [], seq(0.3, 0.2, 0.5)))
   })
   it('sem lugar livre e longe, não solta', () => {

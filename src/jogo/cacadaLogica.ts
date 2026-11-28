@@ -25,8 +25,11 @@ export interface Inimigo {
   vidaMax?: number
 }
 
-/** Ovo arremessado. Velocidade em células por segundo. `de` = id de quem atirou. */
-export interface Projetil { x: number; y: number; vx: number; vy: number; dano: number; de: number }
+/** Ovo arremessado. Velocidade em células por segundo. `de` = id de quem atirou; `tipo` = tipo dele (imagem do projétil). */
+export interface Projetil { x: number; y: number; vx: number; vy: number; dano: number; de: number; tipo: TipoInimigo }
+
+/** Quem lança projétil: só esses têm "Imagem do projétil" na config. */
+export const TIPOS_ATIRADORES: TipoInimigo[] = ['cuspidor', 'peruBlindado']
 export interface Explosao { x: number; y: number; raio: number }
 
 export interface StatsInimigo {
@@ -389,6 +392,13 @@ function deslizar(x: number, y: number, mx: number, my: number, r: number, mapa:
   return { x, y }
 }
 
+/** Empurrão de um golpe forte: desliza `dist` na direção (dx, dy) sem atravessar parede. */
+export function empurrar(i: Inimigo, dx: number, dy: number, dist: number, mapa = MAPA): Inimigo {
+  const n = Math.hypot(dx, dy) || 1
+  const p = deslizar(i.x, i.y, (dx / n) * dist, (dy / n) * dist, RAIO_INIMIGO, mapa)
+  return { ...i, x: p.x, y: p.y }
+}
+
 export function andar(j: Jogador, passo: number, giro: number, lateral = 0, mapa = MAPA): Jogador {
   const ang = difAngulo(j.ang + giro, 0)
   const p = deslizar(j.x, j.y, Math.cos(ang) * passo - Math.sin(ang) * lateral, Math.sin(ang) * passo + Math.cos(ang) * lateral, RAIO_JOGADOR, mapa)
@@ -461,7 +471,7 @@ function ovoCuspido(i: Inimigo, ang: number, dano: number, mapa: number[][]): Pr
   const fx = i.x + Math.cos(ang) * 0.3
   const fy = i.y + Math.sin(ang) * 0.3
   const ok = !ehParede(fx, fy, mapa)
-  return { x: ok ? fx : i.x, y: ok ? fy : i.y, vx: Math.cos(ang) * VEL_PROJETIL, vy: Math.sin(ang) * VEL_PROJETIL, dano, de: i.id }
+  return { x: ok ? fx : i.x, y: ok ? fy : i.y, vx: Math.cos(ang) * VEL_PROJETIL, vy: Math.sin(ang) * VEL_PROJETIL, dano, de: i.id, tipo: i.tipo }
 }
 
 export interface ResultadoMovimento {
@@ -667,12 +677,12 @@ export function bonusOnda(onda: number, cfg: ConfigDificuldade): number {
 
 // --- Drops aleatórios no chão: armas e coxinha aparecem pelo mapa, além do que os bichos deixam. ---
 
-export type DropChao = 'pulso' | 'dispersor' | 'metralhadora' | 'cura'
+export type DropChao = 'pulso' | 'dispersor' | 'metralhadora' | 'escada' | 'cura'
 /** Distância mínima do jogador: o drop aparece para ser procurado, não no pé. */
 export const DIST_MIN_DROP = 3
 /** Chance de o drop ser coxinha; o resto é arma. */
 const CHANCE_CURA_DROP = 0.35
-const ARMAS_DROP: DropChao[] = ['pulso', 'dispersor', 'metralhadora']
+const ARMAS_DROP: DropChao[] = ['pulso', 'dispersor', 'metralhadora', 'escada']
 
 /**
  * Célula livre, a `DIST_MIN_DROP` ou mais do jogador e sem item em cima, e o tipo do drop.

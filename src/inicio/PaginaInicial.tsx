@@ -73,7 +73,7 @@ export default function PaginaInicial({ onJogar, onConfig }: { onJogar: () => vo
               <li>Clique na tela para mirar com o mouse.</li>
               <li>WASD anda.</li>
               <li>Botão esquerdo atira.</li>
-              <li>Rodinha ou 1 a 4 trocam a arma.</li>
+              <li>Rodinha ou 1 a 5 trocam a arma.</li>
               <li>Esc pausa.</li>
               <li>Use o botão de tela cheia.</li>
               <li>G ou botão direito: arranca-olho.</li>
@@ -93,6 +93,7 @@ export default function PaginaInicial({ onJogar, onConfig }: { onJogar: () => vo
               <li>Arranca-olho: G ou botão direito no PC; botão do olho no celular. Recarrega a cada 25 s.</li>
               <li>Tiro na cabeça dá dano dobrado e mais pontos.</li>
               <li>Caixas dão armas e munição.</li>
+              <li>Lança-escadas: atira escadinhas que derrubam o bicho.</li>
               <li>Coxinhas recuperam vida.</li>
               <li>Salve sua pontuação no ranking com seu nome.</li>
               <li>O primeiro aparelho que usar um nome fica dono dele.</li>

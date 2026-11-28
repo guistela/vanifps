@@ -242,8 +242,9 @@ describe('tiro com som por arma', () => {
   const energia = (d: Float32Array) => d.reduce((s, v) => s + v * v, 0)
   it('cada arma tem duração própria e gera som', () => {
     const duracoes = new Set(Object.values(DURACAO_TIRO))
-    expect(duracoes.size).toBe(4)
-    for (const arma of ['soco', 'pulso', 'dispersor', 'metralhadora'] as const) {
+    expect(duracoes.size).toBe(5)
+    expect(DURACAO_TIRO.escada).toBeGreaterThan(DURACAO_TIRO.pulso)
+    for (const arma of ['soco', 'pulso', 'dispersor', 'metralhadora', 'escada'] as const) {
       const d = new Float32Array(Math.ceil(DURACAO_TIRO[arma] * 8000))
       sintetizarTiro(arma, d, 8000)
       expect(energia(d)).toBeGreaterThan(0)

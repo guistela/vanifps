@@ -1,7 +1,7 @@
 // Arsenal da Caçada Insana: cada arma com a própria munição, troca livre e o
 // soco-inglês infinito para poupar bala. Puro e imutável.
 
-export type Arma = 'soco' | 'pulso' | 'dispersor' | 'metralhadora'
+export type Arma = 'soco' | 'pulso' | 'dispersor' | 'metralhadora' | 'escada'
 
 export interface DefArma {
   nome: string
@@ -22,9 +22,11 @@ export const ARMAS: Record<Arma, DefArma> = {
   pulso: { nome: 'Pistola de pulso', sigla: 'PIST', dano: 2, alcance: 16, raio: 0.4, intervalo: 250, pacote: 12, max: 60 },
   dispersor: { nome: 'Dispersor', sigla: 'DISP', dano: 5, alcance: 5, raio: 0.7, intervalo: 560, pacote: 6, max: 30 },
   metralhadora: { nome: 'Metralhadora', sigla: 'METR', dano: 1, alcance: 12, raio: 0.45, intervalo: 95, pacote: 40, max: 160 },
+  // Não é hitscan: a escada voa (cacadaEscadas). Alcance e raio aqui só pintam a mira.
+  escada: { nome: 'Lança-escadas', sigla: 'ESCA', dano: 4, alcance: 12, raio: 0.35, intervalo: 650, pacote: 8, max: 40 },
 }
 
-export const ORDEM_ARMAS: Arma[] = ['soco', 'pulso', 'dispersor', 'metralhadora']
+export const ORDEM_ARMAS: Arma[] = ['soco', 'pulso', 'dispersor', 'metralhadora', 'escada']
 
 export interface Arsenal {
   atual: Arma
@@ -32,7 +34,7 @@ export interface Arsenal {
 }
 
 export function criarArsenal(): Arsenal {
-  return { atual: 'soco', municao: { soco: 0, pulso: 0, dispersor: 0, metralhadora: 0 } }
+  return { atual: 'soco', municao: { soco: 0, pulso: 0, dispersor: 0, metralhadora: 0, escada: 0 } }
 }
 
 export function podeUsar(a: Arsenal, arma: Arma): boolean {

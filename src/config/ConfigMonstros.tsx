@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, Check, ChevronRight, Eye, ImageOff, ImagePlus, Mic, Play, Skull, Square, Upload, Volume2 } from 'lucide-react'
-import { ehChefe, type TipoInimigo } from '../jogo/cacadaLogica'
+import { TIPOS_ATIRADORES, ehChefe, type TipoInimigo } from '../jogo/cacadaLogica'
 import { AUDIO_MAX_SEGUNDOS } from '../midia/limites'
 import { CONFIG_VAZIA, type ConfigMonstro } from '../midia/monstros'
 import { ArquivoBotao, COR, TIPOS_CONFIG, botao, cartao, nomeMonstro, tocar, useGravacao, type Acoes } from './ui'
@@ -118,6 +118,8 @@ function EditorMonstro({ tipo, acoes, onFechar }: { tipo: TipoInimigo; acoes: Ac
           }} />
       </section>
 
+      {TIPOS_ATIRADORES.includes(tipo) && <ImagemProjetil cfg={cfg} mudar={mudar} acoes={acoes} tipo={tipo} />}
+
       <section style={cartao}>
         <h3 style={{ margin: 0, fontSize: 15 }}>Som enquanto vivo</h3>
         <div style={{ fontSize: 13, color: COR.apagado }}>Repete enquanto ele está vivo e perto de você.</div>
@@ -137,7 +139,7 @@ function EditorMonstro({ tipo, acoes, onFechar }: { tipo: TipoInimigo; acoes: Ac
         <SeletorSom valor={cfg.somMorteId} onMudar={id => mudar({ somMorteId: id })} acoes={acoes} rotulo="Som ao morrer" />
       </section>
 
-      {cfg.fotoId === null && cfg.somVivoId === null && cfg.somMorteId === null && (
+      {cfg.fotoId === null && cfg.somVivoId === null && cfg.somMorteId === null && !cfg.projetilFotoId && (
         <div style={{ fontSize: 13, color: COR.apagado }}>Sem foto e sem sons, salvar só tira as falas soltas deste monstro. Para voltar ao padrão, use Limpar.</div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -150,6 +152,42 @@ function EditorMonstro({ tipo, acoes, onFechar }: { tipo: TipoInimigo; acoes: Ac
       </div>
       {!midia.audios.length && <div style={{ fontSize: 12, color: COR.apagado }}>A biblioteca ainda não tem áudios. Grave ou envie aqui mesmo.</div>}
     </>
+  )
+}
+
+/** Só para quem atira: o ovo vira a foto escolhida, girando no ar. */
+function ImagemProjetil({ cfg, mudar, acoes, tipo }: {
+  cfg: ConfigMonstro; mudar: (p: Partial<ConfigMonstro>) => void; acoes: Acoes; tipo: TipoInimigo
+}) {
+  const { midia, ocupado } = acoes
+  const atual = cfg.projetilFotoId ? midia.fotos.find(f => f.id === cfg.projetilFotoId) : undefined
+  return (
+    <section style={cartao}>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Imagem do projétil</h3>
+      <div style={{ fontSize: 13, color: COR.apagado }}>O que ele atira vira esta foto, girando. Sem foto, atira o ovo padrão.</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Miniatura dataUrl={atual?.dataUrl} chefe={ehChefe(tipo)} />
+        <span style={{ fontSize: 13, color: COR.apagado }}>{atual ? 'Usando a foto escolhida.' : 'Usando o ovo padrão.'}</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))', gap: 8 }} role="radiogroup" aria-label="Imagem do projétil">
+        {midia.fotos.map(f => (
+          <Opcao key={f.id} marcada={cfg.projetilFotoId === f.id} onClick={() => mudar({ projetilFotoId: f.id })} rotulo={`Projétil foto ${f.tipo}`}>
+            <img src={f.dataUrl} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: '50%', display: 'block' }} />
+          </Opcao>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <ArquivoBotao rotulo="Enviar nova" icone={<ImagePlus size={18} />} accept="image/*" desativado={ocupado}
+          onArquivo={f => {
+            if (!f) return
+            void acoes.enviarFoto(f, ehChefe(tipo) ? 'chefe' : 'comum').then(id => { if (id) mudar({ projetilFotoId: id }) })
+          }} />
+        <button type="button" disabled={ocupado || !cfg.projetilFotoId} onClick={() => mudar({ projetilFotoId: null })}
+          style={{ ...botao, opacity: cfg.projetilFotoId ? 1 : 0.5 }}>
+          Limpar (volta ao ovo)
+        </button>
+      </div>
+    </section>
   )
 }
 
