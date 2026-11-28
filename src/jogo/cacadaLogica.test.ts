@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
+import { BONUS_CELULAR, comBonusCelular, bonusOnda, 
   posicaoDoDrop,
   DIST_DROP_ABATE,
   intensidadeAcerto,
@@ -528,5 +528,20 @@ describe('posicaoDoDrop', () => {
   })
   it('sem espaço para empurrar (parede), fica onde o bicho morreu', () => {
     expect(posicaoDoDrop({ ...j, x: 3.5, y: 1.5 }, { x: 3.7, y: 1.5 }, mapa)).toEqual({ x: 3.7, y: 1.5 })
+  })
+})
+
+describe('bônus do celular', () => {
+  it('multiplica os pontos por 1,5 no celular e mantém o PC', () => {
+    const normal = DIFICULDADES.normal
+    expect(comBonusCelular(normal, false)).toBe(normal)
+    expect(comBonusCelular(normal, true).multPontos).toBe(normal.multPontos * BONUS_CELULAR)
+    expect(BONUS_CELULAR).toBe(1.5)
+  })
+  it('os pontos continuam inteiros com o bônus', () => {
+    const cfg = comBonusCelular(DIFICULDADES.facil, true)
+    for (const tipo of Object.keys(STATS_INIMIGO) as (keyof typeof STATS_INIMIGO)[])
+      expect(Number.isInteger(pontosAbate(tipo, cfg))).toBe(true)
+    expect(Number.isInteger(bonusOnda(3, cfg))).toBe(true)
   })
 })

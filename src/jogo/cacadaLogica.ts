@@ -641,12 +641,20 @@ export function montarOnda(onda: number, cfg: ConfigDificuldade, j: Jogador, sem
   })
 }
 
+/** Mirar com o polegar é mais difícil que com o mouse: no celular, os pontos valem mais. */
+export const BONUS_CELULAR = 1.5
+
+export function comBonusCelular(cfg: ConfigDificuldade, celular: boolean): ConfigDificuldade {
+  return celular ? { ...cfg, multPontos: cfg.multPontos * BONUS_CELULAR } : cfg
+}
+
+// Arredonda: com o bônus do celular o multiplicador pode ser fracionário, e o ranking só aceita inteiro.
 export function pontosAbate(tipo: TipoInimigo, cfg: ConfigDificuldade): number {
-  return STATS_INIMIGO[tipo].pontos * cfg.multPontos
+  return Math.round(STATS_INIMIGO[tipo].pontos * cfg.multPontos)
 }
 
 export function bonusOnda(onda: number, cfg: ConfigDificuldade): number {
-  return 500 * onda * cfg.multPontos
+  return Math.round(500 * onda * cfg.multPontos)
 }
 
 // --- Drops aleatórios no chão: armas e coxinha aparecem pelo mapa, além do que os bichos deixam. ---

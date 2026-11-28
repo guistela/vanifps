@@ -16,7 +16,7 @@ import { modoDemo } from '../demo'
 import type { FotoMidia, Midia } from '../midia/tipos'
 import type { ConfigsMonstros } from '../midia/monstros'
 import {
-  DIFICULDADES, INICIO,
+  DIFICULDADES, INICIO, comBonusCelular, BONUS_CELULAR,
   STATS_INIMIGO, andar, atirar, avancarProjeteis, bonusOnda, devoSoltarDrop, difAngulo, DROPS_CHAO, ehChefe, faseDaOnda, inclinar, intensidadeAcerto, lancarRaio, posicaoDoDrop, montarOnda, moverInimigos, PISCAR_ACERTO_MS, pontosAbate, rotasAte, sortearDropNoChao,
   type Andar, type Projetil,
   type Inimigo, type Jogador, type NivelDificuldade, type TipoInimigo,
@@ -550,7 +550,7 @@ export default function CacadaGame({ midia, monstros, onConfig, onInicio }: {
 
   useEffect(() => {
     if (etapa !== 'jogando') return
-    const cfg = DIFICULDADES[nivel]
+    const cfg = comBonusCelular(DIFICULDADES[nivel], toque)
     let raf = 0
     let ultimo = performance.now()
 
@@ -1016,7 +1016,7 @@ export default function CacadaGame({ midia, monstros, onConfig, onInicio }: {
             Passe sobre as caixas para pegar armas e munição. Cada arma tem a sua munição. Troque de arma quando quiser, e use o soco-inglês para poupar bala. Coxinhas recuperam vida. Armas e coxinhas também aparecem pelo chão, de tempos em tempos.
           </p>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: MG.muted, marginBottom: 8 }}>Dificuldade:</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: MG.muted, marginBottom: 8 }}>Dificuldade:{toque ? ` (no celular, os pontos valem ×${BONUS_CELULAR.toLocaleString('pt-BR')})` : ''}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               {(Object.keys(DIFICULDADES) as NivelDificuldade[]).map(n => {
                 const cfg = DIFICULDADES[n]
@@ -1034,7 +1034,7 @@ export default function CacadaGame({ midia, monstros, onConfig, onInicio }: {
                     }}
                   >
                     <div style={{ fontSize: 14, fontWeight: 800 }}>{cfg.rotulo}</div>
-                    <div style={{ fontSize: 11, color: MG.muted, marginTop: 2 }}>pontos ×{cfg.multPontos}</div>
+                    <div style={{ fontSize: 11, color: MG.muted, marginTop: 2 }}>pontos ×{(toque ? cfg.multPontos * BONUS_CELULAR : cfg.multPontos).toLocaleString('pt-BR')}</div>
                   </button>
                 )
               })}
